@@ -120,7 +120,7 @@ export function prepararModelo({ escenarios, ejercicios, tipos, intentos, evento
   // bancos: ejercicios con el mismo «grupo» comparten preguntas; «n» = cuántas mostrar
   const grupos = new Map();
   for (const e of ejs) {
-    const c = contenidoDe(e); e.nMostrar = c.n || null; e.grupo = c.grupo || null; e.practicaRegla = !!c.practica;   // práctica creada para una regla: puede adelantarse si la regla llega por otro camino
+    const c = contenidoDe(e); e.nMostrar = c.n || null; e.grupo = c.grupo || null; e.practicaRegla = !!c.practica; e.sinLista = !!c.sinLista;   // palabras adivinables: sin lista de palabras antes del ejercicio   // práctica creada para una regla: puede adelantarse si la regla llega por otro camino
     e.itemsBanco = (c.items || []).map((it, i) => ({ ej: e.id, i, it, temas: lista((it.temas || []).join(';')), v: [...new Set(idsEnTexto(ctx, [it.q, ...(it.answers || []), it.answer, ...(it.options || [])].filter(Boolean).join(' '), new Set(e.reqV)))] }));
     if (e.grupo) { if (!grupos.has(e.grupo)) grupos.set(e.grupo, []); grupos.get(e.grupo).push(...e.itemsBanco); }
   }
@@ -438,7 +438,7 @@ function conPresentacion(m, e, tipo) {
   }
   const n = nuevoDe(m, e);
   if (n.reglas.length) return { tipo: 'regla', regla: m.regla[n.reglas[0]] || { id: n.reglas[0], nombre: n.reglas[0] }, pendientes: n.reglas.length, ejercicio: e, despues: tipo };
-  if (n.palabras.length) return { tipo: 'palabras', ids: n.palabras.slice(0, PALABRAS_POR_TARJETA), pendientes: n.palabras.length, ejercicio: e, despues: tipo };
+  if (n.palabras.length && !e.sinLista) return { tipo: 'palabras', ids: n.palabras.slice(0, PALABRAS_POR_TARJETA), pendientes: n.palabras.length, ejercicio: e, despues: tipo };
   return { tipo, ejercicio: e };
 }
 

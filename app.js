@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-11-27d';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-11-28a';   // cambia junto con version.json en cada publicación
 const DEMO = new URLSearchParams(location.search).has('demo');
 const $app = document.getElementById('app');
 const $nav = document.getElementById('nav');
@@ -1928,8 +1928,13 @@ async function editarEjercicio(ej, c) {
   if (!LECCIONES.length) LECCIONES = (await api.todosEscenarios()).map(e => ({ v: e.id, t: `${e.id} · ${e.nombre}` }));
   const ed = editorContenido(c);
   const caja = h(`<div></div>`); caja.append(editorImagenes(ej, c), ed.el);
+  const sl = h(`<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" ${c.sinLista ? 'checked' : ''}> Sin lista de palabras nuevas antes del ejercicio (palabras que se adivinan, parecidas al español)</label>`);
+  caja.append(sl);
   editarFila('ejercicios', ej, [['titulo', 'Título (corto)'], ['categoria', 'Tipo de ejercicio', HABILIDADES], ['escenario', 'Lección (vacío = práctica sin lección)', LECCIONES], ['instrucciones', 'Enunciado (subtítulo, letra más pequeña)', 'area']], () => vEjercicio(ej.id),
-    { el: caja, valor: () => { const n = ed.valor(); return n ? { contenido: n } : {}; } });
+    { el: caja, valor: () => {
+      let n = ed.valor(); const v = sl.querySelector('input').checked;
+      if (v !== !!c.sinLista) { n = { ...(n || c) }; if (v) n.sinLista = true; else delete n.sinLista; }
+      return n ? { contenido: n } : {}; } });
 }
 // Imágenes del ejercicio: reemplazar el archivo manteniendo el mismo nombre (Mxxx.jpg)
 function editorImagenes(ej, c) {
