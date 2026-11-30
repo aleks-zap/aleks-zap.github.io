@@ -25,7 +25,18 @@ const INTERVALOS_DIAS = [1, 3, 7, 21, 60];
 const PESO_REGLA = 12;          // una regla nueva "pesa" como 12 palabras nuevas
 export const PALABRAS_POR_TARJETA = 12;
 
-export const ALFABETO = [['EJ0003', 'АОКМТС'], ['EJ0007', 'РУВХН'], ['EJ0013', 'БИЛГПДФЗЭ'], ['EJ0018', 'ЖЧЦШЩЮЯЁЙЫЬЪЕ']];
+// Idioma que se enseña (config.js → IDIOMA). Por defecto, ruso; app.js llama a configurarIdioma al arrancar.
+export let ALFABETO = [['EJ0003', 'АОКМТС'], ['EJ0007', 'РУВХН'], ['EJ0013', 'БИЛГПДФЗЭ'], ['EJ0018', 'ЖЧЦШЩЮЯЁЙЫЬЪЕ']];
+let LETRAS = 'а-яё', EQUIV = [['ё', 'е']], NOMBRE_IDIOMA = 'ruso';
+let RE_PALABRA = /[а-яё]+(?:-[а-яё]+)*/g, RE_MAYUS = /[А-ЯЁ]/g;
+export function configurarIdioma(I = {}) {
+  if (I.alfabeto) ALFABETO = I.alfabeto;
+  if (I.letras) LETRAS = I.letras;
+  if (I.equivalencias) EQUIV = I.equivalencias;
+  if (I.nombre) NOMBRE_IDIOMA = I.nombre;
+  RE_PALABRA = new RegExp(`[${LETRAS}]+(?:-[${LETRAS}]+)*`, 'g');
+  RE_MAYUS = new RegExp(`[${LETRAS.toUpperCase()}]`, 'g');
+}
 export const EJ_REPASO = 'EJ_REPASO', EJ_UBICACION = 'EJ_UBICACION';                        // intentos de los repasos escritos generados con IA
 export const MIN_ESCRITO = 3, MAX_ESCRITO_V = 6, MAX_ESCRITO_G = 2;   // palabras activas vencidas para armar un repaso escrito
 export const ORALES = new Set(['TE01', 'TE15', 'TE17']);   // escuchar y repetir, producción oral, leer en voz alta
@@ -77,7 +88,7 @@ export function prepararModelo({ escenarios, ejercicios, tipos, intentos, evento
   const gruposRegla = g => {
     const r = regla[g]; if (!r) return [];
     const txt = [r.nombre, r.descripcion, r.ejemplo, r.explicacion].join(' ').toUpperCase();
-    const letras = [...new Set(txt.match(/[А-ЯЁ]/g) || [])];
+    const letras = [...new Set(txt.match(RE_MAYUS) || [])];
     if (letras.length && letras.every(l => letraEj[l])) return [...new Set(letras.map(l => letraEj[l]))];
     const k = Math.max(-1, ...letras.map(l => alf.indexOf(grupoDe[l])));
     return alf.slice(0, k + 1);
@@ -153,13 +164,13 @@ export function prepararModelo({ escenarios, ejercicios, tipos, intentos, evento
 }
 
 // ---------- repetición espaciada ----------
-const normW = s => String(s ?? '').toLowerCase().replace(/\u0301/g, '').replace(/ё/g, 'е');
+const normW = s => EQUIV.reduce((t, [a, b]) => t.split(a).join(b), String(s ?? '').toLowerCase().replace(/\u0301/g, ''));
 function idsEnTexto(ctx, texto, permitidos) {
   const out = [], t = normW(texto);
   if (!t) return out;
   const ok = id => !permitidos || permitidos.has(id);
   for (const [frase, id] of Object.entries(ctx.formas.m || {})) if (ok(id) && t.includes(frase)) out.push(id);
-  for (const w of t.match(/[а-я]+(?:-[а-я]+)*/g) || []) {
+  for (const w of t.match(RE_PALABRA) || []) {
     let c = ctx.formas.f[w]; if (!c) continue;
     if (!Array.isArray(c)) c = [c];
     const id = c.find(x => ok(x)); if (id) out.push(id);
@@ -632,7 +643,7 @@ function primeraVez(m) {
   return f;
 }
 export function textoProyeccion(p, { alumno = true } = {}) {
-  const pre = p.logrado ? `¡${alumno ? 'Ya tienes' : 'Ya tiene'} el nivel ${p.logrado} de ruso! 🎉 ` : '';
+  const pre = p.logrado ? `¡${alumno ? 'Ya tienes' : 'Ya tiene'} el nivel ${p.logrado} de ${NOMBRE_IDIOMA}! 🎉 ` : '';
   if (p.completo) return `${pre}${p.siguiente ? `El nivel ${p.siguiente} llegará pronto.` : ''}`;
   if (p.dias == null && p.sinDominio) return alumno
     ? `${pre}Llevas ${p.hechos} ejercicios. 💪 Calcularemos cuándo tendrás el nivel ${p.nivel} en cuanto domines tus primeras palabras y reglas: cuentan como dominadas cuando las aciertas en 2 días distintos. ¡Vuelve mañana a tu repaso!`
@@ -644,7 +655,7 @@ export function textoProyeccion(p, { alumno = true } = {}) {
     if (!n) return `${pre}Haz tus primeras tareas y te diremos cuándo tendrás el nivel ${p.nivel}.`;
     return `${pre}Llevas ${n} ${n === 1 ? 'ejercicio' : 'ejercicios'}. ¡Buen comienzo! Al llegar a ${MIN_EJERCICIOS_PROYECCION} te diremos cuándo tendrás el nivel ${p.nivel}.`;
   }
-  return alumno ? `${pre}Con este ritmo, tendrás el nivel ${p.nivel} de ruso en ${p.dias} ${p.dias === 1 ? 'día' : 'días'} 🚀`
+  return alumno ? `${pre}Con este ritmo, tendrás el nivel ${p.nivel} de ${NOMBRE_IDIOMA} en ${p.dias} ${p.dias === 1 ? 'día' : 'días'} 🚀`
     : `${pre}${p.nivel} en ~${p.dias} ${p.dias === 1 ? 'día' : 'días'}`;
 }
 

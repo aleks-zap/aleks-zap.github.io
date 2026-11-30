@@ -1,9 +1,20 @@
-import { SUPABASE_URL, SUPABASE_KEY, NOMBRE_CURSO, PRECIOS, NIVELES_A_LA_VENTA } from './config.js';
-import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, resumenPalabras, proyeccion, textoProyeccion, seleccionActiva, sortearPreguntas, itemDeRef, ORALES, HABILIDADES, HABILIDAD, EJ_REPASO, EJ_UBICACION, palabrasEnTexto, fechaLocal } from './motor.js';
+import { SUPABASE_URL, SUPABASE_KEY, NOMBRE_CURSO, PRECIOS, NIVELES_A_LA_VENTA, IDIOMA as IDIOMA0 } from './config.js';
+import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, resumenPalabras, proyeccion, textoProyeccion, seleccionActiva, sortearPreguntas, itemDeRef, ORALES, HABILIDADES, HABILIDAD, EJ_REPASO, EJ_UBICACION, palabrasEnTexto, fechaLocal, configurarIdioma } from './motor.js';
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-11-29b';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-11-30a';   // cambia junto con version.json en cada publicación
+// idioma que enseña esta copia (config.js); valores por defecto: ruso
+const IDIOMA = { codigo: 'ru', voz: 'ru-RU', transcripcion: 'rus', nombre: 'ruso', adjetivoF: 'rusa', nombreSistema: 'Ruso', nombreNativo: 'Русский', letras: 'а-яё', alfabetoPropio: true,
+  teclado: null, cursiva: false, equivalencias: [], saludo: 'Hola', bienvenidaNativa: '¡Bienvenido', felicitacion: '', vamos: '', pruebaVoz: '', sobreMi: '', leccionesPrueba: ['E01'], leccionesInicio: ['E01'],
+  heroe: `Aprende ${NOMBRE_CURSO}`, publico: 'Curso para hispanohablantes', pruebaIncluye: 'Primera lección completa', primerasLecciones: [], finPrueba: '¡Terminaste tu primera lección!', ejemploAcento: '', ...(IDIOMA0 || {}) };
+configurarIdioma(IDIOMA);
+function esc0(x) { return String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+const RE_IDIOMA = new RegExp(`[${IDIOMA.letras}]`, 'i');                  // ¿el texto tiene letras del idioma? (solo útil si su alfabeto es propio)
+const RE_HABLANTE = new RegExp(`^[${IDIOMA.letras.toUpperCase()}A-Z][^:]{0,20}:`);   // «Анна: …» al inicio de una línea de diálogo
+const conEquiv = t => (IDIOMA.equivalencias || []).reduce((x, [a, b]) => x.split(a).join(b), t);
+document.title = NOMBRE_CURSO;
+{ const mk = document.querySelector('.marca'); if (mk) { const [a, ...b] = NOMBRE_CURSO.split(' '); mk.innerHTML = `${esc0(a)} <span>${esc0(b.join(' '))}</span>`; } }
 const DEMO = new URLSearchParams(location.search).has('demo');
 const $app = document.getElementById('app');
 const $nav = document.getElementById('nav');
@@ -13,8 +24,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const ids = s => String(s || '').split(/[;,]/).map(x => x.trim()).filter(Boolean);
 const barajar = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function norm(s) {
-  return String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .replace(/ё/g, 'е').replace(/й/g, 'й')
+  return conEquiv(String(s ?? '').toLowerCase()).normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/й/g, 'й')
     .replace(/[.,!?¡¿«»"“”'’:;()\-–—…\/|]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 // й se descompone con NFD (и + breve): la recomponemos antes de quitar diacríticos
@@ -69,7 +80,7 @@ async function crearSupabase() {
       const { token } = await this.funcionClase({ accion: 'token' });
       const fd = new FormData();
       fd.append('file', file); fd.append('model_id', 'scribe_v3'); fd.append('diarize', 'true'); fd.append('num_speakers', '2'); fd.append('tag_audio_events', 'false');
-      if (conEspanol) { fd.append('language_code', 'rus'); fd.append('secondary_language_codes', 'spa'); }
+      if (conEspanol) { fd.append('language_code', IDIOMA.transcripcion); fd.append('secondary_language_codes', 'spa'); }
       const r = await fetch(`https://api.elevenlabs.io/v1/speech-to-text?token=${encodeURIComponent(token)}`, { method: 'POST', body: fd });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) { const e = new Error(out?.detail?.message || (typeof out?.detail === 'string' ? out.detail : '') || `ElevenLabs respondió ${r.status}`); e.status = r.status; throw e; }
@@ -230,7 +241,7 @@ async function bloqueMaterial(m, { mostrarTexto = true } = {}) {
     div.append(h(`<div><audio controls preload="none" src="${esc(grabado)}"></audio></div>`));
     if (m.transcripcion) div.append(h(`<details><summary>Ver transcripción</summary><div class="texto-ru">${esc(m.transcripcion)}</div></details>`));
   } else if (m.tipo === 'audio' && /^voz/i.test(m.fuente || '')) {
-    // Audio original de la plataforma: lo lee la voz rusa del dispositivo (sin archivo mp3)
+    // Audio original de la plataforma: lo lee la voz del idioma en el dispositivo (sin archivo mp3)
     if (!HAY_VOZ) div.append(h(`<p class="error">Tu navegador no tiene voz. Usa la transcripción.</p>`));
     else {
       const fila = h(`<div class="voz-fila"><button type="button" class="btn sec">▶ Escuchar despacio</button> <button type="button" class="btn sec">▶ Velocidad normal</button> <button type="button" class="btn sec">■</button></div>`);
@@ -418,7 +429,7 @@ function rAbierta(c, ej) {
   const oral = ej.tipo_ejercicio === 'TE15';
   const el = h(`<div></div>`);
   if (c.preguntas) el.append(h(`<ol>${c.preguntas.map(p => `<li>${esc(p)}</li>`).join('')}</ol>`));
-  const ta = h(`<textarea placeholder="${oral ? 'Puedes escribir aquí lo que vas a decir (opcional)' : 'Escribe tu respuesta en ruso'}"></textarea>`);
+  const ta = h(`<textarea placeholder="${oral ? 'Puedes escribir aquí lo que vas a decir (opcional)' : `Escribe tu respuesta en ${IDIOMA.nombre}`}"></textarea>`);
   el.append(ta);
   const g = crearGrabador(); if (oral) el.append(g.el);
   return { el, abierta: true, async corregir() {
@@ -442,21 +453,21 @@ const HAY_VOZ = 'speechSynthesis' in window;
 function hablar(texto) {
   if (!HAY_VOZ) return;
   const u = new SpeechSynthesisUtterance(String(texto).replace(/́/g, ''));
-  u.lang = 'ru-RU'; u.rate = 0.85;
-  const v = speechSynthesis.getVoices().find(x => /^ru/i.test(x.lang)); if (v) u.voice = v;
+  u.lang = IDIOMA.voz; u.rate = 0.85;
+  const v = speechSynthesis.getVoices().find(x => x.lang.toLowerCase().startsWith(IDIOMA.codigo)); if (v) u.voice = v;
   speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
 // Lee un diálogo línea por línea; cada hablante (línea que empieza con «—» o «Nombre:») alterna voz o tono
 function leerDialogo(texto, rate = 0.9) {
   if (!HAY_VOZ || !texto) return;
   speechSynthesis.cancel();
-  const voces = speechSynthesis.getVoices().filter(x => /^ru/i.test(x.lang));
+  const voces = speechSynthesis.getVoices().filter(x => x.lang.toLowerCase().startsWith(IDIOMA.codigo));
   const lineas = String(texto).replace(/́/g, '').split(/\n+/).map(l => l.trim()).filter(Boolean);
   let turno = 0;
   for (const l of lineas) {
-    const dialogo = /^[—–-]/.test(l) || /^[А-ЯЁA-Z][^:]{0,20}:/.test(l);
-    const u = new SpeechSynthesisUtterance(l.replace(/^[—–-]\s*/, '').replace(/^[А-ЯЁA-Z][^:]{0,20}:\s*/, ''));
-    u.lang = 'ru-RU'; u.rate = rate;
+    const dialogo = /^[—–-]/.test(l) || RE_HABLANTE.test(l);
+    const u = new SpeechSynthesisUtterance(l.replace(/^[—–-]\s*/, '').replace(new RegExp(RE_HABLANTE.source + '\\s*'), ''));
+    u.lang = IDIOMA.voz; u.rate = rate;
     if (voces.length) u.voice = voces[(dialogo ? turno : 0) % voces.length];
     if (dialogo && voces.length < 2) u.pitch = turno % 2 ? 0.75 : 1.15;
     if (dialogo) turno++;
@@ -465,7 +476,7 @@ function leerDialogo(texto, rate = 0.9) {
 }
 // Palabras con audio grabado (campo «audio» de una tarjeta, p. ej. "M508"): se usa el archivo en vez de la voz del dispositivo
 const audiosPalabra = new Map();
-const claveVoz = t => String(t || '').toLowerCase().replace(/\u0301/g, '').replace(/ё/g, 'е').trim();
+const claveVoz = t => conEquiv(String(t || '').toLowerCase().replace(/\u0301/g, '')).trim();
 function registrarAudios(ejercicios) {
   for (const e of ejercicios || []) {
     let c; try { c = typeof e.contenido === 'string' ? JSON.parse(e.contenido) : e.contenido; } catch { continue; }
@@ -492,8 +503,10 @@ function vozEjemplos(raiz) {
     lineas.forEach((l, i) => {
       if (i) d.append(document.createElement('br'));
       d.append(l);
-      const ru = l.replace(/\[[^\]]*\]/g, '').replace(/\|/g, ',').split(/[A-Za-zÁÉÍÓÚáéíóúñÑ"]/)[0].replace(/[\s,;:–—-]+$/, '').trim();
-      if (/[а-яё]/i.test(ru)) d.append(' ', botonVoz(ru));
+      const limpio = l.replace(/\[[^\]]*\]/g, '').replace(/\|/g, ',');
+      // alfabeto propio: el texto en el idioma termina donde empieza el español; alfabeto latino: hasta « — », « = » o un paréntesis
+      const ru = (IDIOMA.alfabetoPropio ? limpio.split(/[A-Za-zÁÉÍÓÚáéíóúñÑ"]/)[0] : limpio.split(/\s[—=]\s|\(/)[0]).replace(/[\s,;:–—-]+$/, '').trim();
+      if (IDIOMA.alfabetoPropio ? RE_IDIOMA.test(ru) : /\p{L}/u.test(ru)) d.append(' ', botonVoz(ru));
     });
   }
 }
@@ -526,7 +539,7 @@ function celebrarNivel(nivel, eventos) {
   try { localStorage.setItem(clave, nivel); } catch (e) {}
   const pedido = !planConCertificado() || eventos.some(e => e.tipo === 'certificado' && e.ref === nivel);   // sin plan Pro: solo felicitación
   const o = h(`<div class="felicidades"><div class="caja"><div class="copa">🏆</div><h1>¡Felicidades!</h1>
-    <p class="grande">Alcanzaste el nivel <b>${esc(nivel)}</b> de ruso.</p><p>Поздравляем! Dominas el vocabulario, la gramática y las habilidades de este nivel.</p>
+    <p class="grande">Alcanzaste el nivel <b>${esc(nivel)}</b> de ${IDIOMA.nombre}.</p><p>${esc(IDIOMA.felicitacion)} Dominas el vocabulario, la gramática y las habilidades de este nivel.</p>
     ${pedido ? '' : `<p class="instr">¿Quieres recibir tu certificado de nivel ${esc(nivel)}?</p><p class="sub">El certificado se entrega al aprobar el examen de suficiencia (5 partes, mínimo 66 % en cada una). Puedes rendirlo cuando quieras desde tu inicio.</p>`}
     <div class="acciones" style="justify-content:center">${pedido ? '' : `<button class="btn" data-c="1" type="button">Sí, quiero mi certificado</button>`}<button class="btn sec" data-c="0" type="button">${pedido ? 'Seguir aprendiendo' : 'Ahora no'}</button></div><p class="error" hidden></p></div></div>`);
   document.body.append(o); confeti();
@@ -838,24 +851,24 @@ document.addEventListener('click', e => {
 const guiaVista = k => { try { return localStorage.getItem(`guia_${k}_${sesion?.user?.id || 'demo'}`) === '1'; } catch (e) { return true; } };
 function guia(k, seguir) {
   const T = {
-    teclado: ['⌨️ Antes de escribir en ruso', `<p>En esta actividad vas a escribir con letras rusas. Tienes dos opciones:</p>
-      <p><b>1. Teclado en pantalla.</b> Debajo de cada actividad aparecen las letras rusas: toca una y se escribe. No hay que instalar nada.</p>
-      <p><b>2. Teclado ruso en tu dispositivo</b> (más cómodo para escribir seguido):</p>
-      <ul><li><b>Android:</b> Ajustes → Sistema → Idiomas e introducción → Teclado en pantalla → Gboard → Idiomas → Añadir teclado → Ruso. Cambias de idioma con la tecla 🌐.</li>
-      <li><b>iPhone / iPad:</b> Ajustes → General → Teclado → Teclados → Añadir nuevo teclado → Ruso. Cambias con la tecla 🌐.</li>
-      <li><b>Windows:</b> Configuración → Hora e idioma → Idioma y región → Agregar un idioma → Русский. Cambias con <kbd>Windows</kbd> + <kbd>Espacio</kbd>.</li>
-      <li><b>Mac:</b> Ajustes del Sistema → Teclado → Fuentes de entrada → Editar → + → Ruso. Cambias con <kbd>Ctrl</kbd> + <kbd>Espacio</kbd> o la tecla 🌐.</li></ul>
+    teclado: [`⌨️ Antes de escribir en ${IDIOMA.nombre}`, `<p>En esta actividad vas a escribir con letras ${IDIOMA.adjetivoF}s. Tienes dos opciones:</p>
+      <p><b>1. Teclado en pantalla.</b> Debajo de cada actividad aparecen las letras ${IDIOMA.adjetivoF}s: toca una y se escribe. No hay que instalar nada.</p>
+      <p><b>2. Teclado ${IDIOMA.nombre} en tu dispositivo</b> (más cómodo para escribir seguido):</p>
+      <ul><li><b>Android:</b> Ajustes → Sistema → Idiomas e introducción → Teclado en pantalla → Gboard → Idiomas → Añadir teclado → ${IDIOMA.nombreSistema}. Cambias de idioma con la tecla 🌐.</li>
+      <li><b>iPhone / iPad:</b> Ajustes → General → Teclado → Teclados → Añadir nuevo teclado → ${IDIOMA.nombreSistema}. Cambias con la tecla 🌐.</li>
+      <li><b>Windows:</b> Configuración → Hora e idioma → Idioma y región → Agregar un idioma → ${IDIOMA.nombreNativo}. Cambias con <kbd>Windows</kbd> + <kbd>Espacio</kbd>.</li>
+      <li><b>Mac:</b> Ajustes del Sistema → Teclado → Fuentes de entrada → Editar → + → ${IDIOMA.nombreSistema}. Cambias con <kbd>Ctrl</kbd> + <kbd>Espacio</kbd> o la tecla 🌐.</li></ul>
       <p class="sub">Los nombres de los menús pueden variar un poco según la versión de tu dispositivo.</p>`],
-    voz: ['🔊 Antes de escuchar las palabras', `<p>Junto a cada palabra rusa verás el botón 🔊: lee la palabra con la voz rusa de tu dispositivo. Pruébalo:</p>
-      <p><button class="btn sec" type="button" data-probar>🔊 Probar: «Привет!»</button></p>
-      <p>Si no suena o suena con acento extraño, instala la voz rusa:</p>
-      <ul><li><b>Android:</b> Ajustes → Sistema → Idiomas e introducción → Síntesis de voz → ⚙ junto a «Servicios de voz de Google» → Instalar datos de voz → Ruso.</li>
-      <li><b>iPhone / iPad:</b> Ajustes → Accesibilidad → Contenido leído → Voces → Ruso → descarga una voz (por ejemplo, Milena).</li>
-      <li><b>Windows:</b> Configuración → Hora e idioma → Voz → Agregar voces → Ruso.</li>
-      <li><b>Mac:</b> Ajustes del Sistema → Accesibilidad → Contenido leído → Voz del sistema → Administrar voces → Ruso.</li></ul>
+    voz: ['🔊 Antes de escuchar las palabras', `<p>Junto a cada palabra en ${IDIOMA.nombre} verás el botón 🔊: lee la palabra con la voz ${IDIOMA.adjetivoF} de tu dispositivo. Pruébalo:</p>
+      <p><button class="btn sec" type="button" data-probar>🔊 Probar: «${esc(IDIOMA.pruebaVoz)}»</button></p>
+      <p>Si no suena o suena con acento extraño, instala la voz ${IDIOMA.adjetivoF}:</p>
+      <ul><li><b>Android:</b> Ajustes → Sistema → Idiomas e introducción → Síntesis de voz → ⚙ junto a «Servicios de voz de Google» → Instalar datos de voz → ${IDIOMA.nombreSistema}.</li>
+      <li><b>iPhone / iPad:</b> Ajustes → Accesibilidad → Contenido leído → Voces → ${IDIOMA.nombreSistema} → descarga una voz.</li>
+      <li><b>Windows:</b> Configuración → Hora e idioma → Voz → Agregar voces → ${IDIOMA.nombreSistema}.</li>
+      <li><b>Mac:</b> Ajustes del Sistema → Accesibilidad → Contenido leído → Voz del sistema → Administrar voces → ${IDIOMA.nombreSistema}.</li></ul>
       <p class="sub">Después de instalarla, cierra y vuelve a abrir la plataforma. Los nombres de los menús pueden variar según la versión.</p>`] }[k];
   $app.innerHTML = `<div class="tarjeta guia"><h2 style="margin-top:0">${T[0]}</h2>${T[1]}<div class="acciones"><button class="btn" type="button" data-ok>Entendido, continuar →</button></div></div>`;
-  const p = $app.querySelector('[data-probar]'); if (p) p.onclick = () => hablar('Привет!');
+  const p = $app.querySelector('[data-probar]'); if (p) p.onclick = () => hablar(IDIOMA.pruebaVoz);
   $app.querySelector('[data-ok]').onclick = () => { try { localStorage.setItem(`guia_${k}_${sesion?.user?.id || 'demo'}`, '1'); } catch (e) {} seguir(); };
 }
 // Bienvenida: se muestra una vez, en el primer ingreso del alumno (antes de su primera actividad)
@@ -863,36 +876,34 @@ function bienvenida(seguir) {
   const nombre = (perfil?.nombre || '').split(' ')[0];
   const zoom = !!perfil?.orales_zoom, prueba = enPrueba();
   $app.innerHTML = `<div class="tarjeta guia bienvenida">
-    <h1 style="margin-top:0">¡Добро пожаловать${nombre ? ', ' + esc(nombre) : ''}! 👋</h1>
-    <p>Te damos la bienvenida a <b>${esc(NOMBRE_CURSO)}</b>. Aquí aprendes ruso a tu ritmo: la plataforma decide qué te toca practicar cada día según lo que ya sabes.</p>
+    <h1 style="margin-top:0">${esc(IDIOMA.bienvenidaNativa)}${nombre ? ', ' + esc(nombre) : ''}! 👋</h1>
+    <p>Te damos la bienvenida a <b>${esc(NOMBRE_CURSO)}</b>. Aquí aprendes ${IDIOMA.nombre} a tu ritmo: la plataforma decide qué te toca practicar cada día según lo que ya sabes.</p>
     <h3>Cómo funciona</h3>
     <ol>
       <li><b>Abre «Inicio» y pulsa «Empezar».</b> Siempre verás una sola tarea: la siguiente que te conviene. Al terminarla, la siguiente aparece sola; sales con «← Salir».</li>
-      <li><b>Primero las letras.</b> Empiezas con el alfabeto: ninguna palabra aparece antes de que conozcas sus letras.</li>
+      ${IDIOMA.alfabetoPropio ? '<li><b>Primero las letras.</b> Empiezas con el alfabeto: ninguna palabra aparece antes de que conozcas sus letras.</li>' : ''}
       <li><b>Un poco cada día.</b> Con 15–20 minutos diarios avanzas más que con dos horas una vez por semana. Tu <b>racha</b> 🔥 cuenta los días seguidos.</li>
       <li><b>Repaso del día.</b> La plataforma te devuelve las palabras justo cuando empiezas a olvidarlas. Hazlo antes del material nuevo.</li>
       <li><b>Tus errores no se castigan:</b> sirven para saber qué repasar.</li>
       ${zoom ? '<li><b>Clase por Zoom.</b> Las tareas orales (hablar, presentarte, describir) se guardan para tu clase semanal con la profesora.</li>' : ''}
-      ${prueba ? '<li><b>Prueba gratis:</b> tienes la primera lección completa: «Primeras palabras» (tus primeras letras y palabras). Al terminarla podrás elegir un plan.</li>' : ''}
+      ${prueba ? `<li><b>Prueba gratis:</b> tienes la primera lección completa${IDIOMA.primerasLecciones[0] ? `: «${esc(IDIOMA.primerasLecciones[0][0])}»` : ''}. Al terminarla podrás elegir un plan.</li>` : ''}
     </ol>
-    <h3>Tus primeras lecciones</h3>
+    ${IDIOMA.primerasLecciones.length ? '<h3>Tus primeras lecciones</h3>' : ''}
     <ul>
-      <li><b>Primeras palabras:</b> las primeras letras (А, М, О, К, С, Т…), cómo suena cada una, la letra cursiva, tus primeras palabras parecidas al español y cómo decir «esto es…» (это).</li>
-      <li><b>Curso fonético:</b> el resto del alfabeto, con sus sonidos, su cursiva y las reglas de pronunciación.</li>
-      <li><b>«Привет! Как тебя зовут?»:</b> saludar, presentarte, preguntar «¿cómo te llamas?» y videos cortos de clase.</li>
+      ${IDIOMA.primerasLecciones.map(([t, d]) => `<li><b>${esc(t)}:</b> ${esc(d)}</li>`).join('')}
     </ul>
     <h3>Antes de empezar (2 minutos)</h3>
     <ul>
       <li>Usa audífonos o sube el volumen: muchas actividades tienen voz 🔊.</li>
       <li><b>Instálala como app:</b> en el celular, menú del navegador → «Agregar a pantalla de inicio» (Android) o Compartir → «Agregar a inicio» (iPhone).</li>
-      <li>Cuando una actividad pida teclado ruso o voz rusa, te explicaremos cómo activarlos en tu dispositivo.</li>
+      <li>Cuando una actividad pida ${IDIOMA.teclado ? `teclado ${IDIOMA.nombre} o ` : ''}voz ${IDIOMA.adjetivoF}, te explicaremos cómo activarlos en tu dispositivo.</li>
       <li>¿Algo no funciona? Usa «⚠️ Reportar un problema técnico» abajo a la derecha.</li>
     </ul>
-    <div class="acciones"><button class="btn" type="button" data-ok>¡Empezar! Поехали! →</button></div>
+    <div class="acciones"><button class="btn" type="button" data-ok>¡Empezar! ${esc(IDIOMA.vamos)} →</button></div>
   </div>`;
   $app.querySelector('[data-ok]').onclick = () => { try { localStorage.setItem(`guia_bienvenida_${sesion?.user?.id || 'demo'}`, '1'); } catch (e) {} seguir(); };
 }
-const pideTeclado = (c, tipoEj) => (c.items || []).some(it => it.tipo === 'input' && (it.answers || []).some(a => /[а-яё]/i.test(a))) || (c.tipo === 'abierta' && !ORALES.has(tipoEj));
+const pideTeclado = (c, tipoEj) => !!IDIOMA.teclado && ((c.items || []).some(it => it.tipo === 'input' && (it.answers || []).some(a => RE_IDIOMA.test(a))) || (c.tipo === 'abierta' && !ORALES.has(tipoEj)));
 
 async function vInicio() {
   nav('inicio');
@@ -936,7 +947,7 @@ async function vInicio() {
     if (sig.items.some(i => i.modo === 'p') && !guiaVista('teclado')) return guia('teclado', vInicio);
   }
   const hoy = intentos.filter(i => new Date(i.creado_en).toDateString() === new Date().toDateString()).length;
-  $app.innerHTML = `<h1>Привет${perfil?.nombre ? ', ' + esc(perfil.nombre) : ''}!</h1>
+  $app.innerHTML = `<h1>${esc(IDIOMA.saludo)}${perfil?.nombre ? ', ' + esc(perfil.nombre) : ''}!</h1>
     <p class="sub">${hoy ? `Hoy llevas ${hoy} ${hoy === 1 ? 'tarea' : 'tareas'}. ¡Sigue así!` : 'Tu plan avanza paso a paso según lo que ya sabes.'}</p>
     <div class="meta">${esc(textoProyeccion(proyeccion(m)))}</div>`;
   const rc = racha(intentos, eventos);
@@ -1041,7 +1052,7 @@ async function vInicio() {
     card.append(h(`<div class="acciones"><a class="btn" data-flujo href="#/x/${e0.id}">Empezar →</a></div>`));
   }
   if (ubic === 'ofrecer' && !enFlujo) {
-    const o = h(`<div class="tarjeta"><div class="etq">¿Ya sabías ruso de antes?</div><p>Si ya estudiaste ruso, una prueba corta de ubicación (unos 15 minutos) te lleva a la lección que te corresponde, sin repetir lo que ya sabes.</p>
+    const o = h(`<div class="tarjeta"><div class="etq">¿Ya sabías ${IDIOMA.nombre} de antes?</div><p>Si ya estudiaste ${IDIOMA.nombre}, una prueba corta de ubicación (unos 15 minutos) te lleva a la lección que te corresponde, sin repetir lo que ya sabes.</p>
       <div class="acciones"><a class="btn sec" href="#/ubicacion">Hacer la prueba</a><button class="btn sec" type="button">No, sigo desde aquí</button></div></div>`);
     o.querySelector('button').onclick = async ev => { ev.target.disabled = true; try { await api.registrar('ubicacion', ['no']); o.remove(); } catch { ev.target.disabled = false; } };
     $app.append(o);
@@ -1279,8 +1290,8 @@ function necesitaUbicacion(m, intentos, eventos) {
 }
 function preguntaUbicacion() {
   $app.innerHTML = '';
-  const c = h(`<div class="tarjeta"><h1>¿Ya tienes algún nivel de ruso?</h1>
-    <p>Si ya estudiaste ruso antes, haz una prueba corta de ubicación (unos 15 minutos) para no repetir lo que ya sabes. Si empiezas desde cero, sigue directo con las lecciones.</p>
+  const c = h(`<div class="tarjeta"><h1>¿Ya tienes algún nivel de ${IDIOMA.nombre}?</h1>
+    <p>Si ya estudiaste ${IDIOMA.nombre} antes, haz una prueba corta de ubicación (unos 15 minutos) para no repetir lo que ya sabes. Si empiezas desde cero, sigue directo con las lecciones.</p>
     <div class="acciones"><a class="btn" href="#/ubicacion">Sí, ya sé algo: hacer la prueba</a><button class="btn sec" type="button">No, empiezo desde cero</button></div><p class="error"></p></div>`);
   c.querySelector('button').onclick = async ev => {
     ev.target.disabled = true;
@@ -1371,7 +1382,7 @@ async function vUbicacion() {
         let dominadas = [];
         if (texto) {
           prueba.reglasR = [];
-          const g = await api.guardarIntento({ ejercicio_id: EJ_UBICACION, respuesta: { texto, tarea: { enunciado: 'Escribe en ruso todo lo que puedas sobre ti (prueba de ubicación).', items: [{ pregunta: 'Расскажи о себе', palabras: [] }] }, objetivos, prueba }, audio_path: null, correcto: null, puntaje: null, estado: 'pendiente_ia' });
+          const g = await api.guardarIntento({ ejercicio_id: EJ_UBICACION, respuesta: { texto, tarea: { enunciado: `Escribe en ${IDIOMA.nombre} todo lo que puedas sobre ti (prueba de ubicación).`, items: [{ pregunta: IDIOMA.sobreMi, palabras: [] }] }, objetivos, prueba }, audio_path: null, correcto: null, puntaje: null, estado: 'pendiente_ia' });
           try {
             const r = await api.corregirIA(g.id);
             dominadas = (r?.objetivos || []).filter(o => o.ok && objetivos.some(x => x.id === o.id)).map(o => o.id);
@@ -1385,11 +1396,11 @@ async function vUbicacion() {
           <div class="acciones"><a class="btn" href="#/">Ir a mis lecciones →</a></div></div>`;
       } catch (e) { card.querySelector('.res').innerHTML = '<p class="error">No se pudo guardar. Intenta de nuevo.</p>'; card.querySelectorAll('button').forEach(b => b.disabled = false); }
     };
-    const card = h(`<div class="tarjeta"><div class="etq">Parte 2 de 2 · 10 minutos</div><h2 style="margin-top:4px">Расскажи о себе</h2>
-      <p>Escribe en ruso todo lo que puedas sobre ti: quién eres, de dónde eres, tu familia, tu trabajo o estudios, tus gustos, tu día… No importa si cometes errores.</p>
+    const card = h(`<div class="tarjeta"><div class="etq">Parte 2 de 2 · 10 minutos</div><h2 style="margin-top:4px">${esc(IDIOMA.sobreMi || 'Sobre mí')}</h2>
+      <p>Escribe en ${IDIOMA.nombre} todo lo que puedas sobre ti: quién eres, de dónde eres, tu familia, tu trabajo o estudios, tus gustos, tu día… No importa si cometes errores.</p>
       <p class="sub"><b>Sin diccionario, traductor ni IA:</b> escribe solo con lo que sabes. Si no sabes decir algo, sáltalo. Tiempo restante: <b data-t>10:00</b>. No se puede pegar texto.</p>
-      <textarea rows="10" placeholder="Пиши здесь…"></textarea><div class="res"></div>
-      <div class="acciones"><button class="btn" type="button">Terminar</button><button class="btn sec" type="button">Todavía no sé escribir en ruso</button></div></div>`);
+      <textarea rows="10" placeholder="${esc(IDIOMA.escribeAqui || 'Escribe aquí…')}"></textarea><div class="res"></div>
+      <div class="acciones"><button class="btn" type="button">Terminar</button><button class="btn sec" type="button">Todavía no sé escribir en ${IDIOMA.nombre}</button></div></div>`);
     const ta = card.querySelector('textarea');
     ta.addEventListener('paste', ev => ev.preventDefault()); ta.addEventListener('drop', ev => ev.preventDefault());
     card.querySelector('textarea').after(tecladoRuso(card));
@@ -1423,7 +1434,7 @@ function fichaUbicacion(m, ints, evs) {
   if (m.nuevasAnteriores?.length) lineas.push(`<p>Reglas anteriores que le resultaron nuevas (${m.nuevasAnteriores.length}): ${esc(m.nuevasAnteriores.map(nombreR).join('; '))}</p>`);
   if (m.respuestaCambio) lineas.push(`<p>Sugerencia de cambio de nivel: <b>${m.respuestaCambio === 'cambio' ? 'pidió cambiarse' : 'prefirió seguir'}</b></p>`);
   if (p?.log?.length) lineas.push(`<table style="margin-top:8px"><tr><th>Lección</th><th>Pregunta</th><th>Respuesta</th><th></th></tr>${p.log.map(x => `<tr><td>${esc(x.leccion)}</td><td>${esc(x.q)}</td><td>${esc(x.respuesta || '')}</td><td>${x.ok ? '✓' : '✗'}</td></tr>`).join('')}</table>`);
-  if (pr?.respuesta?.texto) lineas.push(`<p style="margin-top:10px"><b>Texto «Расскажи о себе»</b></p><div class="texto-ru" style="white-space:pre-wrap">${esc(pr.respuesta.texto)}</div>${pr.feedback ? `<p class="sub" style="white-space:pre-wrap">Revisión de IA (el alumno no la ve):\n${fbHtml(pr.feedback)}</p>` : '<p class="sub">Sin revisión de IA.</p>'}`);
+  if (pr?.respuesta?.texto) lineas.push(`<p style="margin-top:10px"><b>Texto «${esc(IDIOMA.sobreMi || 'Sobre mí')}»</b></p><div class="texto-ru" style="white-space:pre-wrap">${esc(pr.respuesta.texto)}</div>${pr.feedback ? `<p class="sub" style="white-space:pre-wrap">Revisión de IA (el alumno no la ve):\n${fbHtml(pr.feedback)}</p>` : '<p class="sub">Sin revisión de IA.</p>'}`);
   c.append(h(`<div>${lineas.join('') || '<p class="sub">Sin detalles.</p>'}</div>`));
   return [c];
 }
@@ -1478,13 +1489,13 @@ function explicacionHtml(txt) {
 
 // ---------------------------------------------------------------- tarjetas de repaso de palabras
 function tarjetasRepaso(items, vocab) {
-  const el = h(`<div><p class="instr">Escribe en ruso las palabras que sabes usar y elige el significado de las que reconoces.</p>${items.some(i => i.modo === 'p') ? '<p class="sub">Si no recuerdas una palabra, pulsa «No lo sé»: no adivines ni la busques.</p>' : ''}</div>`);
+  const el = h(`<div><p class="instr">Escribe en ${IDIOMA.nombre} las palabras que sabes usar y elige el significado de las que reconoces.</p>${items.some(i => i.modo === 'p') ? '<p class="sub">Si no recuerdas una palabra, pulsa «No lo sé»: no adivines ni la busques.</p>' : ''}</div>`);
   const todas = Object.values(vocab);
   const filas = items.map(({ id, modo }) => {
     const v = vocab[id] || { lema: id, traduccion: '' };
     let f;
     if (modo === 'p') {
-      f = h(`<div class="item"><div class="q">${esc(v.traduccion)}</div><div style="display:flex;gap:8px;align-items:center"><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="en ruso" style="flex:1"><button type="button" class="btn sec nose">No lo sé</button></div></div>`);
+      f = h(`<div class="item"><div class="q">${esc(v.traduccion)}</div><div style="display:flex;gap:8px;align-items:center"><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="en ${IDIOMA.nombre}" style="flex:1"><button type="button" class="btn sec nose">No lo sé</button></div></div>`);
       const inp = f.querySelector('input'), bn = f.querySelector('.nose');
       bn.onclick = () => { const on = !f.classList.contains('nose-on'); f.classList.toggle('nose-on', on); inp.value = ''; inp.disabled = on; bn.textContent = on ? '✓ No lo sé' : 'No lo sé'; };
     }
@@ -1515,20 +1526,21 @@ function tarjetasRepaso(items, vocab) {
   return el;
 }
 
-// ---------------------------------------------------------------- teclado ruso en pantalla
-const FILAS_TECLADO = ['йцукенгшщзхъ', 'фывапролджэ', 'ячсмитьбюё'];
+// ---------------------------------------------------------------- teclado del idioma en pantalla (si su alfabeto no es el latino)
+const FILAS_TECLADO = IDIOMA.teclado || [];
 function tecladoRuso(card) {
+  if (!FILAS_TECLADO.length) return document.createDocumentFragment();
   let campo = null, mayus = false;
   card.addEventListener('focusin', e => { if (e.target.matches('input[type=text], textarea')) campo = e.target; });
   const caja = h(`<div class="teclado-caja">
-    <div style="margin-top:12px"><button class="btn sec" type="button" data-t>⌨ Teclado ruso</button></div>
+    <div style="margin-top:12px"><button class="btn sec" type="button" data-t>⌨ Teclado ${IDIOMA.nombre}</button></div>
     <div class="teclado" hidden></div>
-    <details class="ayuda-teclado"><summary>¿Cómo escribir en ruso con mi propio teclado?</summary>
-      <p><b>Windows:</b> Configuración → Hora e idioma → Idioma y región → Agregar un idioma → Ruso. Cambia de idioma con <b>Windows + Espacio</b>.</p>
-      <p><b>Mac:</b> Ajustes del Sistema → Teclado → Fuentes de entrada → Editar → + → Ruso (o «Ruso – PC»). Cambia con <b>Control + Espacio</b> o con 🌐.</p>
-      <p><b>Android (Gboard):</b> Ajustes → Idiomas → Añadir teclado → Ruso. Cambia manteniendo pulsada la barra espaciadora o con 🌐.</p>
-      <p><b>iPhone/iPad:</b> Ajustes → General → Teclado → Teclados → Añadir teclado → Ruso. Cambia con 🌐.</p>
-      <p>Mientras tanto puedes usar botón «⌨ Teclado ruso» de esta página.</p>
+    <details class="ayuda-teclado"><summary>¿Cómo escribir en ${IDIOMA.nombre} con mi propio teclado?</summary>
+      <p><b>Windows:</b> Configuración → Hora e idioma → Idioma y región → Agregar un idioma → ${IDIOMA.nombreNativo}. Cambia de idioma con <b>Windows + Espacio</b>.</p>
+      <p><b>Mac:</b> Ajustes del Sistema → Teclado → Fuentes de entrada → Editar → + → ${IDIOMA.nombreSistema}. Cambia con <b>Control + Espacio</b> o con 🌐.</p>
+      <p><b>Android (Gboard):</b> Ajustes → Idiomas → Añadir teclado → ${IDIOMA.nombreSistema}. Cambia manteniendo pulsada la barra espaciadora o con 🌐.</p>
+      <p><b>iPhone/iPad:</b> Ajustes → General → Teclado → Teclados → Añadir teclado → ${IDIOMA.nombreSistema}. Cambia con 🌐.</p>
+      <p>Mientras tanto puedes usar el botón «⌨ Teclado ${IDIOMA.nombre}» de esta página.</p>
     </details></div>`);
   const tec = caja.querySelector('.teclado');
   const pintar = () => {
@@ -1788,7 +1800,7 @@ function bloqueClase(uid, m) {
     const formas = formasCache || await fetch('formas.json').then(x => x.json());
     const voc = vocabCache ? Object.fromEntries(vocabCache.map(v => [v.id, v])) : {};
     // con error = solo las palabras del fragmento que cambian en la corrección (no todo el fragmento)
-    const tok = x => String(x || '').toLowerCase().replace(/ё/g, 'е').match(/[а-яё-]+/g) || [];
+    const tok = x => conEquiv(String(x || '').toLowerCase()).match(new RegExp(`[${IDIOMA.letras}-]+`, 'g')) || [];
     const cambiadas = (r.errores || []).flatMap(e => { const ok = new Set(tok(e.correccion)); return tok(e.original).filter(w => !ok.has(w)); });
     const mal = new Set(palabrasEnTexto(formas, cambiadas.join(' ')));
     const pals = palabrasEnTexto(formas, texto).filter(id => voc[id]);
@@ -1832,7 +1844,7 @@ function bloqueProduccion(uid, { titulo = 'Registrar producción (ensayo o clase
     <div class="acciones">${conFecha ? `<input type="date" value="${hoy}">` : ''}<button class="btn" type="button">Guardar producción</button><span class="estado sub"></span></div></div>`);
   // buscador: al escribir un nombre muestra reglas (G/P) y palabras (V); ✓ agrega la línea, ✗ la agrega como producida con error
   const busc = b.querySelector('.buscador-prod input'), sug = b.querySelector('.sug'), ta = b.querySelector('textarea');
-  const sinTilde = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ё/g, 'е');
+  const sinTilde = x => conEquiv(String(x || '').toLowerCase()).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   let tb = null;
   busc.oninput = () => {
     clearTimeout(tb);
@@ -1958,7 +1970,7 @@ function editarFila(tabla, fila, campos, alGuardar, extra) {
 
 // Textos del contenido de un ejercicio, como campos sueltos (sin tocar JSON)
 const NOM_CAMPO = { items: 'Pregunta', q: 'enunciado', options: 'opciones (una por línea)', answers: 'respuestas aceptadas (una por línea)', answer: 'respuesta correcta',
-  pairs: 'parejas (izquierda | derecha, una por línea)', tarjetas: 'Tarjeta', ru: 'ruso', es: 'español', tr: 'transcripción', nota: 'nota', elementos: 'elementos (uno por línea)',
+  pairs: 'parejas (izquierda | derecha, una por línea)', tarjetas: 'Tarjeta', ru: IDIOMA.nombre, es: 'español', tr: 'transcripción', nota: 'nota', elementos: 'elementos (uno por línea)',
   textos: 'textos (uno por línea)', criterios: 'criterios para la corrección con IA', modelo: 'ejemplo de respuesta', tiles: 'fichas (una por línea)', preguntas: 'preguntas (una por línea)',
   texto: 'texto', audio: 'audio grabado (código del material, p. ej. M508)', categorias: 'categoría', respuestas: 'respuestas', acepta: 'otras traducciones aceptadas (una por línea; no se muestran al alumno)' };
 const NO_EDITAR = new Set(['tipo', 'img', 'imagen', 'grupo', 'fuente', 'temas', 'banco', 'n', 'id', 'ref']);
@@ -2058,7 +2070,7 @@ function editarRegla(g, alGuardar) {
   const tabla = /^P/.test(g.id) ? 'pronunciacion' : 'gramatica';
   const prev = h(`<div><div class="sub" style="margin-top:8px">Vista previa:</div><div class="regla"></div></div>`);
   const f = editarFila(tabla, g, [['nombre', 'Título de la regla'], ['descripcion', 'Descripción breve (se usa si no hay explicación)', 'area'],
-    ['explicacion', 'Explicación: líneas que empiezan con «|» forman tablas (| a | b |); [img:M123] inserta una imagen y [audio:M123] un audio', 'area'], ['ejemplo', 'Ejemplo en ruso (cada línea lleva su botón 🔊)', 'area'],
+    ['explicacion', 'Explicación: líneas que empiezan con «|» forman tablas (| a | b |); [img:M123] inserta una imagen y [audio:M123] un audio', 'area'], ['ejemplo', `Ejemplo en ${IDIOMA.nombre} (cada línea lleva su botón 🔊)`, 'area'],
     ...(tabla === 'pronunciacion' ? [['disparadores', 'Se presenta después del primero de estos ejercicios que haga el alumno (EJ…; separados por ;)']] : [])], alGuardar, { el: prev, valor: () => ({}) });
   const pintar = () => {
     const v = k => f.querySelector(`[data-k="${k}"]`).value;
@@ -2153,7 +2165,7 @@ async function tContenido(el) {
     <button class="btn" id="bd" type="button">Descargar .xlsx</button></div>`));
   el.append(h(`<div class="tarjeta"><h2 style="margin-top:0">Editar reglas</h2><p class="sub">Busca por nombre o código (G…, P…). Los ejercicios se editan desde Lecciones → ejercicio → ✏️ Editar.</p>
     <input id="br" placeholder="Ej.: genitivo, G045, ы"><div class="lista" id="lr" style="margin-top:8px"></div></div>`));
-  el.append(h(`<div class="tarjeta"><h2 style="margin-top:0">Editar palabras</h2><p class="sub">Lo que se muestra en las tarjetas de palabras nuevas y de repaso. Busca en ruso, en español o por código (V…).</p>
+  el.append(h(`<div class="tarjeta"><h2 style="margin-top:0">Editar palabras</h2><p class="sub">Lo que se muestra en las tarjetas de palabras nuevas y de repaso. Busca en ${IDIOMA.nombre}, en español o por código (V…).</p>
     <input id="bv" placeholder="Ej.: это, casa, V0123"><div class="lista" id="lv" style="margin-top:8px"></div></div>`));
   el.append(editorLaminas());
   el.append(h(`<div class="tarjeta"><h2 style="margin-top:0">Importar hoja de contenido</h2>
@@ -2173,7 +2185,7 @@ async function tContenido(el) {
       lv.innerHTML = ''; if (q.length < 2) return;
       for (const v of await api.buscarVocab(q)) {
         const f = h(`<div class="fila"><div class="txt"><b>${esc(v.lema)}</b><small>${esc(v.id)} · ${esc(v.traduccion || '')}${v.uso ? ' · ' + esc(v.uso) : ''}</small></div><button class="btn sec" type="button">✏️ Editar</button></div>`);
-        f.querySelector('button').onclick = () => editarFila('vocabulario', v, [['lema', 'Palabra en ruso (con tilde de acento si quieres: заво́д)'], ['traduccion', 'Traducción'], ['categoria', 'Categoría gramatical'], ['regimen', 'Qué caso pide (verbos; vacío si no aplica). Ej.: кому? (dativo) + что? (acusativo)'],
+        f.querySelector('button').onclick = () => editarFila('vocabulario', v, [['lema', `Palabra en ${IDIOMA.nombre}${IDIOMA.ejemploAcento ? ` (con tilde de acento si quieres: ${IDIOMA.ejemploAcento})` : ''}`], ['traduccion', 'Traducción'], ['categoria', 'Categoría gramatical'], ['regimen', 'Qué caso pide (verbos; vacío si no aplica). Ej.: кому? (dativo) + что? (acusativo)'],
           ['uso', 'Uso en el curso', [{ v: 'activo', t: 'activo (el alumno debe producirla)' }, { v: 'pasivo', t: 'pasivo (solo reconocerla)' }]]], () => { vocabCache = null; vDocente('contenido'); });
         lv.append(f);
       }
@@ -2242,7 +2254,7 @@ function seccionPlanes() {
   const ops = NIVELES_TODOS.map(n => `<option value="${n}" ${NIVELES_A_LA_VENTA.includes(n) ? '' : 'disabled'}>${n}${NIVELES_A_LA_VENTA.includes(n) ? '' : ' (próximamente)'}</option>`).join('');
   const el = h(`<div><div class="planes">
     <div class="plan"><h3>Prueba gratis</h3><div class="precio">$0</div><div class="sub">Sin tarjeta</div>
-      <ul><li>Primera lección completa: primeras letras, sonidos, letra cursiva y primeras palabras</li><li>Ejercicios con corrección inmediata</li><li>Repaso de palabras con voz rusa</li></ul>
+      <ul><li>${esc(IDIOMA.pruebaIncluye)}</li><li>Ejercicios con corrección inmediata</li><li>Repaso de palabras con voz ${IDIOMA.adjetivoF}</li></ul>
       <a class="btn sec" href="#/registro">Empieza gratis</a></div>
     <div class="plan dest"><div class="etq">Suscripción</div><h3>Esencial</h3>
       <div class="campo"><select data-per aria-label="Periodo"><option value="mensual">Pago mensual</option><option value="anual">Pago anual</option></select></div>
@@ -2251,7 +2263,7 @@ function seccionPlanes() {
     <div class="plan"><div class="etq">Compra única</div><h3>Un nivel</h3>
       <div class="campo"><select data-niv aria-label="Nivel">${ops}</select></div>
       <div class="precio">${esc(PRECIOS.nivel.precio)}<span>${esc(PRECIOS.nivel.periodo)}</span></div><div class="sub">Sin renovaciones</div>
-      <ul><li>Acceso para siempre a todas las lecciones del nivel elegido: lo terminas a tu ritmo</li><li>Repaso diario y corrección de escritura con IA</li><li>Si ya sabes algo de ruso: prueba de ubicación después del pago</li><li>Cubre solo ese nivel, aunque lo empieces desde la mitad</li></ul>
+      <ul><li>Acceso para siempre a todas las lecciones del nivel elegido: lo terminas a tu ritmo</li><li>Repaso diario y corrección de escritura con IA</li><li>Si ya sabes algo de ${IDIOMA.nombre}: prueba de ubicación después del pago</li><li>Cubre solo ese nivel, aunque lo empieces desde la mitad</li></ul>
       <a class="btn" data-nivel>Comprar nivel</a></div>
     <div class="plan"><div class="etq">Muy pronto</div><h3>Pro</h3><div class="precio" style="font-size:1.4rem">Próximamente</div>
       <ul><li>Todo lo de Esencial</li><li>Corrección de pronunciación con IA</li><li>Conversación con avatar</li><li>Examen y certificado de nivel</li></ul>
@@ -2272,8 +2284,8 @@ function seccionPlanes() {
 }
 function vPublico() {
   nav();
-  $app.innerHTML = `<section class="heroe"><h1>Aprende ruso desde cero, a tu ritmo</h1>
-    <p class="grande">Curso para hispanohablantes: lecciones cortas que se ordenan solas según lo que ya sabes, repaso inteligente de palabras y corrección inmediata de lo que escribes.</p>
+  $app.innerHTML = `<section class="heroe"><h1>${esc(IDIOMA.heroe)}</h1>
+    <p class="grande">${esc(IDIOMA.publico)}: lecciones cortas que se ordenan solas según lo que ya sabes, repaso inteligente de palabras y corrección inmediata de lo que escribes.</p>
     <div class="acciones"><a class="btn" href="#/registro">Prueba gratis la primera lección</a><a class="btn sec" href="#/entrar">Ya tengo cuenta</a></div></section>
     <section class="ventajas">
       <div><b>🧭 Ruta personal</b><p>La plataforma decide la siguiente tarea según tu avance: nunca ves una palabra o regla que no te hayan enseñado.</p></div>
@@ -2353,9 +2365,9 @@ function vNuevaClave() {
 }
 
 // Plan del alumno: 'prueba' solo abre la primera lección (alfabeto). LECCIONES_INICIO = las que no cuentan como «ya avanzó» para la prueba de ubicación
-const LECCIONES_PRUEBA = ['E01'];
+const LECCIONES_PRUEBA = IDIOMA.leccionesPrueba;
 const PLANES_UN_NIVEL = ['nivel', 'gratuito'];   // 'gratuito' = acceso gratuito que habilita la docente: solo las lecciones de plan_nivel, sin vencimiento
-const LECCIONES_INICIO = ['E01', 'E01B', 'E03'];
+const LECCIONES_INICIO = IDIOMA.leccionesInicio;
 function enPrueba() {
   if (!perfil || perfil.rol === 'docente') return false;
   if (perfil.plan === 'prueba') return true;
@@ -2365,7 +2377,7 @@ function enPrueba() {
 function tarjetaFinPrueba() {
   const vencido = perfil?.plan && perfil.plan !== 'prueba';
   return h(`<div class="tarjeta"><div class="etq">${vencido ? 'Tu plan terminó' : 'Terminaste tu prueba gratis 🎉'}</div>
-    <h2 style="margin-top:4px">${vencido ? 'Renueva para seguir avanzando' : '¡Ya lees tus primeras palabras en ruso!'}</h2>
+    <h2 style="margin-top:4px">${vencido ? 'Renueva para seguir avanzando' : esc(IDIOMA.finPrueba)}</h2>
     <p>Para seguir con las siguientes lecciones y el repaso diario, elige una suscripción o compra un nivel. Tu progreso se guarda.</p>
     <div class="acciones"><a class="btn" href="#/planes">Ver planes</a></div></div>`);
 }
@@ -2619,7 +2631,7 @@ async function vExamen() {
   const enCurso = previos.find(x => x.estado === 'en_curso' && x.nivel === nivel);
   if (!enCurso) {
     $app.innerHTML = `<div class="migas"><a href="#/">← Inicio</a></div><div class="tarjeta"><h1 style="margin-top:0">Examen de suficiencia · nivel ${esc(nivel)}</h1>
-      <p>El examen tiene 5 partes, como el ТРКИ: ${PARTES.map(p => `<b>${p[1]}</b> (${p[2]} min)`).join(', ')}. Para aprobar necesitas al menos <b>${NOTA_MINIMA} %</b> en cada parte.</p>
+      <p>El examen tiene 5 partes, como el ${esc(IDIOMA.examenOficial || 'examen oficial')}: ${PARTES.map(p => `<b>${p[1]}</b> (${p[2]} min)`).join(', ')}. Para aprobar necesitas al menos <b>${NOTA_MINIMA} %</b> en cada parte.</p>
       <h3>Vigilancia automática</h3><ul>
       <li>Se usa tu cámara durante todo el examen y se guardan fotos cada minuto para revisión. Las fotos se borran automáticamente 30 días después del examen (plazo para revisión o apelación).</li>
       <li>El examen se hace en pantalla completa. Salir de ella, cambiar de pestaña o abrir otro programa queda registrado como incidencia.</li>
@@ -2796,11 +2808,11 @@ async function vCertificado(codigo) {
   $app.innerHTML = `<div class="migas no-imprimir"><a href="#/">← Inicio</a> · <a href="javascript:print()">Imprimir o guardar como PDF</a></div>
     <div class="certificado"><div class="sello">🎓</div><p class="cert-escuela">${esc(NOMBRE_CURSO)}</p><h1>Certificado de nivel ${esc(c.nivel)}</h1>
     <p>Se certifica que</p><p class="cert-nombre">${esc(c.nombre)}</p>
-    <p>aprobó el examen de suficiencia de lengua rusa de nivel <b>${esc(c.nivel)}</b> (Marco Común Europeo de Referencia), con al menos ${NOTA_MINIMA} % en cada parte:</p>
+    <p>aprobó el examen de suficiencia de lengua ${IDIOMA.adjetivoF} de nivel <b>${esc(c.nivel)}</b> (Marco Común Europeo de Referencia), con al menos ${NOTA_MINIMA} % en cada parte:</p>
     <p class="cert-notas">${PARTES.map(([k, t]) => `${t}: <b>${n[k] ?? '—'} %</b>`).join(' · ')}</p>
     <p>Emitido el ${new Date(c.emitido_en + 'T12:00:00').toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
     <p class="sub">Código de verificación: <b>${esc(c.codigo)}</b> · ${esc(url)}</p>
-    <p class="sub">Este certificado acredita el nivel demostrado en el examen de la plataforma. No equivale al examen estatal ТРКИ: su aceptación para un trámite depende de la entidad que lo reciba.</p></div>`;
+    <p class="sub">Este certificado acredita el nivel demostrado en el examen de la plataforma. No equivale al examen oficial${IDIOMA.examenOficial ? ' ' + esc(IDIOMA.examenOficial) : ''}: su aceptación para un trámite depende de la entidad que lo reciba.</p></div>`;
 }
 
 async function vVerificar(codigo = '') {
@@ -2811,7 +2823,7 @@ async function vVerificar(codigo = '') {
     const res = $app.querySelector('.res'); res.textContent = '…';
     try {
       const r = await api.verificar($app.querySelector('input').value);
-      res.innerHTML = r ? `<div class="resultado ok">✓ Válido: <b>${esc(r.nombre)}</b> · nivel ${esc(r.nivel)} · emitido el ${esc(r.emitido_en)}</div><p class="sub">El certificado acredita el nivel demostrado en el examen de la plataforma. No equivale al examen estatal ТРКИ; cada entidad decide si lo acepta.</p>` : `<div class="resultado mal">No existe un certificado con ese código.</div>`;
+      res.innerHTML = r ? `<div class="resultado ok">✓ Válido: <b>${esc(r.nombre)}</b> · nivel ${esc(r.nivel)} · emitido el ${esc(r.emitido_en)}</div><p class="sub">El certificado acredita el nivel demostrado en el examen de la plataforma. No equivale al examen oficial${IDIOMA.examenOficial ? ' ' + esc(IDIOMA.examenOficial) : ''}; cada entidad decide si lo acepta.</p>` : `<div class="resultado mal">No existe un certificado con ese código.</div>`;
     } catch (e) { res.innerHTML = `<div class="resultado mal">No se pudo verificar ahora.</div>`; }
   };
   $app.querySelector('button').onclick = ir; if (codigo) ir();
