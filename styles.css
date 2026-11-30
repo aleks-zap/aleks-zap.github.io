@@ -228,3 +228,11 @@ kbd{border:1px solid var(--linea);border-bottom-width:2px;border-radius:5px;padd
 .anim-letra{display:block;max-width:100%;width:420px;margin:12px auto 0;border-radius:12px;border:1px solid var(--linea);background:#fff}
 .aviso-version{position:sticky;top:0;z-index:60;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;background:#fff1dd;border-bottom:1px solid #f0c36d;padding:8px 14px;font-weight:600}
 .aviso-version .btn{padding:6px 14px}
+/* láminas temáticas */
+.lamina{position:relative;display:inline-block;max-width:100%;margin:8px 0;line-height:0}
+.lamina img{max-width:100%;border-radius:10px;border:1px solid var(--linea)}
+.lam-pt{position:absolute;transform:translate(-50%,-50%);width:10px;height:10px;border-radius:50%;background:rgba(120,120,120,.35);line-height:1}
+.lam-pt.on{width:26px;height:26px;background:#b4372f;color:#fff;font:700 14px/26px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px #fff}
+.lamina-lista{margin:6px 0 4px 22px;padding:0}
+.lamina-lista li{margin:4px 0}
+.lamina-caja{margin:10px 0}

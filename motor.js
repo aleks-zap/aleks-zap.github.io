@@ -58,8 +58,9 @@ export function prepararModelo({ escenarios, ejercicios, tipos, intentos, evento
     ids.forEach(g => visitar(g));
     return out;
   };
+  const presentes = new Set(ejercicios.map(e => e.id));     // un nivel comprado sin el alfabeto: no se exige lo que no está en su plan
   const ejs = ejercicios.map(e => {
-    const pr = lista(e.prerrequisitos);
+    const pr = lista(e.prerrequisitos).filter(x => !/^EJ/.test(x) || presentes.has(x));
     const gp = pr.filter(x => /^[GP]\d/.test(x));
     return {
       ...e, hab: (HABILIDADES.includes(e.categoria) && e.categoria) || tipoHab[e.tipo_ejercicio] || 'gramática', gram: lista(e.gramatica_objetivo),
@@ -166,7 +167,7 @@ function idsEnTexto(ctx, texto, permitidos) {
   return out;
 }
 export const palabrasEnTexto = (formas, texto) => [...new Set(idsEnTexto({ formas }, texto, null))];
-const AUTOCORREGIBLE = new Set(['items', 'match', 'order', 'clasificar', 'conjunto', 'descubrir', 'trazo', 'letra']);
+const AUTOCORREGIBLE = new Set(['items', 'match', 'order', 'clasificar', 'conjunto', 'descubrir', 'trazo', 'letra', 'lamina']);
 function contenidoDe(e) { try { return typeof e.contenido === 'string' ? JSON.parse(e.contenido) : (e.contenido || {}); } catch { return {}; } }
 // palabras que un ejercicio hace practicar: focoV (reconocer o producir) y focoP (producir escribiendo)
 function focoEjercicio(ctx, e) {

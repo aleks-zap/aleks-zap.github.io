@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-11-28a';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-11-29b';   // cambia junto con version.json en cada publicación
 const DEMO = new URLSearchParams(location.search).has('demo');
 const $app = document.getElementById('app');
 const $nav = document.getElementById('nav');
@@ -93,7 +93,7 @@ async function crearSupabase() {
     async vocabUso() {                                   // palabras del curso (activas y pasivas), en páginas de 1000
       const out = [];
       for (let i = 0; ; i += 1000) {
-        const r = ok(await sb.from('vocabulario').select('id,lema,traduccion,categoria,uso').not('uso', 'is', null).order('id').range(i, i + 999));
+        const r = ok(await sb.from('vocabulario').select('*').not('uso', 'is', null).order('id').range(i, i + 999));
         out.push(...r); if (r.length < 1000) break;
       }
       return out;
@@ -102,7 +102,7 @@ async function crearSupabase() {
       const [g, p] = await Promise.all([sb.from('gramatica').select('id,nombre,nivel,descripcion,ejemplo,prerrequisitos,explicacion'), sb.from('pronunciacion').select('*')]);
       return [...ok(g), ...ok(p)];
     },
-    async vocabulario(lista) { return lista.length ? ok(await sb.from('vocabulario').select('id,lema,traduccion,categoria').in('id', lista)) : []; },
+    async vocabulario(lista) { return lista.length ? ok(await sb.from('vocabulario').select('*').in('id', lista)) : []; },
     async misEventos() { return ok(await sb.from('eventos').select('tipo,ref,creado_en').eq('alumno_id', sesion.user.id)); },
     async reiniciarAlumno(uid) { ok(await sb.from('eventos').delete().eq('alumno_id', uid)); ok(await sb.from('intentos').delete().eq('alumno_id', uid)); },
     async eventosDe(uid) { return ok(await sb.from('eventos').select('tipo,ref,creado_en').eq('alumno_id', uid)); },
@@ -141,8 +141,10 @@ async function crearSupabase() {
     },
     async buscarVocab(q) {
       const t = q.replace(/[,()%*]/g, ' ').trim();
-      return ok(await sb.from('vocabulario').select('id,lema,traduccion,categoria,uso').or(`lema.ilike.%${t}%,traduccion.ilike.%${t}%,id.eq.${t}`).order('id').limit(20));
+      return ok(await sb.from('vocabulario').select('*').or(`lema.ilike.%${t}%,traduccion.ilike.%${t}%,id.eq.${t}`).order('id').limit(20));
     },
+    async laminas() { const r = await sb.from('laminas').select('*').order('id'); return r.error ? [] : r.data; },   // sin SQL 25 todavía: sin láminas
+    async guardarLamina(o) { ok(await sb.from('laminas').upsert(o, { onConflict: 'id' })); },
     async tablaCompleta(tabla) {                          // para descargar el contenido actual, en páginas de 1000
       const out = [];
       for (let i = 0; ; i += 1000) { const r = ok(await sb.from(tabla).select('*').order('id').range(i, i + 999)); out.push(...r); if (r.length < 1000) break; }
@@ -204,7 +206,8 @@ async function crearDemo() {
     async url(bucket, path) { return bucket === 'materiales' ? 'demo/media/' + path : null; },
     async actualizar(tabla, id, cambios) { const t = { gramatica: d.gramatica, pronunciacion: d.reglas, escenarios: d.escenarios, ejercicios: d.ejercicios }[tabla] || []; const f = t.find(x => x.id === id) || (d.reglas || []).find(x => x.id === id); if (f) Object.assign(f, cambios); },
     async buscarVocab(q) { q = q.toLowerCase(); return (d.vocabulario || []).filter(v => (v.lema + ' ' + v.traduccion + ' ' + v.id).toLowerCase().includes(q)).slice(0, 20); },
-    async tablaCompleta(tabla) { return { gramatica: d.gramatica, escenarios: d.escenarios, ejercicios: d.ejercicios, materiales: d.materiales, temas: d.temas, tipos_ejercicio: d.tipos, vocabulario: d.vocabulario }[tabla] || []; },
+    async laminas() { return d.laminas || []; }, async guardarLamina() {},
+    async tablaCompleta(tabla) { return { laminas: d.laminas, gramatica: d.gramatica, escenarios: d.escenarios, ejercicios: d.ejercicios, materiales: d.materiales, temas: d.temas, tipos_ejercicio: d.tipos, vocabulario: d.vocabulario }[tabla] || []; },
     async upsert() {}, async subirMedio() {}, async alumnos() { return []; }, async intentosDe() { return []; }, async pendientes() { return []; }, async revisar() {}, async renombrar() {}, async actualizarPerfil() {}, async reiniciarAlumno() {},
   };
 }
@@ -221,7 +224,12 @@ function rutasMedio(m) {
 }
 async function bloqueMaterial(m, { mostrarTexto = true } = {}) {
   const div = h(`<div class="material"></div>`);
-  if (m.tipo === 'audio' && /^voz/i.test(m.fuente || '')) {
+  // guion propio leído con la voz del dispositivo; si ya se subió la grabación (audio/Mxxx.mp3), se usa la grabación
+  const grabado = m.tipo === 'audio' && /^voz/i.test(m.fuente || '') ? await api.url('materiales', `audio/${m.id}.mp3`).catch(() => null) : null;
+  if (grabado) {
+    div.append(h(`<div><audio controls preload="none" src="${esc(grabado)}"></audio></div>`));
+    if (m.transcripcion) div.append(h(`<details><summary>Ver transcripción</summary><div class="texto-ru">${esc(m.transcripcion)}</div></details>`));
+  } else if (m.tipo === 'audio' && /^voz/i.test(m.fuente || '')) {
     // Audio original de la plataforma: lo lee la voz rusa del dispositivo (sin archivo mp3)
     if (!HAY_VOZ) div.append(h(`<p class="error">Tu navegador no tiene voz. Usa la transcripción.</p>`));
     else {
@@ -598,9 +606,14 @@ async function rTrazo(c) {
   // máscara del modelo (negro sobre transparente), igual para imágenes y fuente
   const modelos = await Promise.all(c.elementos.map(async txt => {
     const o = document.createElement('canvas'); o.width = W; o.height = H; const x = o.getContext('2d');
-    const imgs = c.modelo === 'impresa' ? [null] : await Promise.all([...txt].map(imagenCursiva));
+    const palabra = c.modelo !== 'impresa' && [...txt].length > 2;   // sílabas largas y palabras: fuente cursiva con letras unidas
+    const imgs = c.modelo === 'impresa' || palabra ? [null] : await Promise.all([...txt].map(imagenCursiva));
     if (c.modelo === 'impresa') {
       x.font = '600 120px "Golos Text", Arial, Helvetica, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.letterSpacing = '18px'; x.fillText(txt, W / 2, H / 2 + 4);
+    } else if (palabra) {
+      let fs = 130; x.font = `${fs}px CursivaPlataforma, "Bad Script", cursive`;
+      const ancho = x.measureText(txt).width; if (ancho > W - 24) { fs = Math.floor(fs * (W - 24) / ancho); x.font = `${fs}px CursivaPlataforma, "Bad Script", cursive`; }
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, W / 2, H / 2 + 5);
     } else if (imgs.every(Boolean)) {
       const sep = 14, alto = Math.max(...imgs.map(im => im.naturalHeight)), ancho = imgs.reduce((s, im) => s + im.naturalWidth, 0) + sep * (imgs.length - 1);
       const k = Math.min((W - 24) / ancho, (H - 20) / alto); let px = (W - ancho * k) / 2; const py = (H - alto * k) / 2;
@@ -676,6 +689,64 @@ async function rLetra(c) {
   } };
 }
 
+// ---------- Láminas temáticas: una imagen con números sobre cada objeto (como un diccionario visual)
+let laminasCache = null;
+async function laminas() { return laminasCache ||= (await api.laminas().catch(() => [])).map(l => ({ ...l, puntos: typeof l.puntos === 'string' ? JSON.parse(l.puntos || '[]') : (l.puntos || []) })); }
+// agrupa palabras por la lámina que tiene más de ellas (mínimo 2 por lámina para que valga la pena)
+async function agruparEnLaminas(idsV) {
+  const L = await laminas(), out = new Map(); let libres = new Set(idsV);
+  while (libres.size) {
+    let mejor = null, mx = [];
+    for (const l of L) { const ws = l.puntos.map(p => p.v).filter(v => libres.has(v)); if (ws.length > mx.length) { mejor = l; mx = ws; } }
+    if (!mejor || mx.length < 2) break;
+    out.set(mejor, mx); mx.forEach(v => libres.delete(v));
+  }
+  return out;
+}
+// imagen con marcadores: los de «resaltar» numerados; los demás, puntos tenues
+async function laminaImagen(lam, resaltar, numero) {
+  const u = await api.url('materiales', `img/${lam.imagen}.jpg`);
+  const d = h(`<div class="lamina"><img alt="${esc(lam.titulo || '')}" ${u ? `src="${esc(u)}"` : ''}></div>`);
+  for (const p of lam.puntos) {
+    const on = resaltar.has(p.v);
+    d.append(h(`<span class="lam-pt ${on ? 'on' : ''}" style="left:${Number(p.x)}%;top:${Number(p.y)}%">${on ? numero(p.v) : ''}</span>`));
+  }
+  return d;
+}
+async function laminaBloque(lam, resaltar, voc) {
+  const orden = lam.puntos.map(p => p.v).filter(v => resaltar.has(v)), num = v => orden.indexOf(v) + 1;
+  const caja = h(`<div class="lamina-caja"><div class="etq">${esc(lam.titulo || '')}</div></div>`);
+  caja.append(await laminaImagen(lam, resaltar, num));
+  const ol = h(`<ol class="lamina-lista"></ol>`);
+  for (const id of orden) {
+    const v = voc.find(x => x.id === id) || { lema: id, traduccion: '' };
+    const li = h(`<li><span class="ru">${esc(v.lema)}</span> — ${esc(v.traduccion || '')}${v.regimen ? ` <span class="sub">(${esc(v.regimen)})</span>` : ''}</li>`);
+    li.querySelector('.ru').after(' ', botonVoz(v.lema)); ol.append(li);
+  }
+  caja.append(ol); return caja;
+}
+// ejercicio: ¿qué número tiene cada palabra en la lámina? (pairs: [palabra, número])
+async function rLamina(c) {
+  const lam = (await laminas()).find(l => l.id === c.lamina);
+  if (!lam) return { el: h(`<p class="error">Lámina ${esc(c.lamina)} no disponible.</p>`), corregir() { throw new Error('Falta la lámina.'); } };
+  // los números de la lámina se renumeran 1, 2, 3… solo con las palabras de este ejercicio
+  const idxs = [...new Set(c.pairs.map(([, n]) => Number(n)))].sort((a, b) => a - b), disp = n => idxs.indexOf(Number(n)) + 1;
+  const pares = c.pairs.map(([w, n]) => [w, disp(n)]);
+  const porV = new Map(lam.puntos.map((p, i) => [p.v, i + 1]));
+  const sel = new Set(lam.puntos.filter((p, i) => idxs.includes(i + 1)).map(p => p.v));
+  const el = h(`<div></div>`);
+  el.append(await laminaImagen(lam, sel, v => disp(porV.get(v))));
+  const opts = idxs.map((_, i) => String(i + 1));
+  const filas = barajar(pares).map(([w, n]) => { const f = h(`<div class="item"><div class="q">${esc(w)}</div><select><option value="">— n.º —</option>${opts.map(o => `<option>${o}</option>`).join('')}</select></div>`); f.querySelector('.q').append(' ', botonVoz(w)); el.append(f); return [f, w, String(n)]; });
+  return { el, corregir() {
+    let bien = 0; const det = [], resp = [];
+    for (const [f, w, n] of filas) { const v = f.querySelector('select').value, ok = v === n; if (ok) bien++; resp.push(v); det.push({ q: w, r: v, c: n, ok });
+      f.classList.remove('ok', 'mal'); f.classList.add(ok ? 'ok' : 'mal'); f.querySelector('.marca-res')?.remove();
+      f.append(h(`<div class="marca-res ${ok ? 'ok' : 'mal'}">${ok ? '✓' : `✗ <span class="correcta">${esc(n)}</span>`}</div>`)); }
+    return { total: filas.length, bien, respuesta: resp, detalle: det };
+  } };
+}
+
 async function renderizar(ej) {
   const c = typeof ej.contenido === 'string' ? JSON.parse(ej.contenido) : ej.contenido;
   switch (c.tipo) {
@@ -688,6 +759,7 @@ async function renderizar(ej) {
     case 'descubrir': return rDescubrir(c);
     case 'trazo': return rTrazo(c);
     case 'letra': return rLetra(c);
+    case 'lamina': return rLamina(c);
     default:
       if (!Array.isArray(c.items)) return { el: h(`<p class="error">Esta actividad necesita la versión nueva de la plataforma. Cierra la app (o la pestaña) y vuelve a abrirla.</p>`), corregir() { throw new Error('Actualiza la plataforma para hacer esta actividad.'); } };
       return rItems(c);
@@ -927,9 +999,15 @@ async function vInicio() {
     const voc = await api.vocabulario(sig.ids); voc.sort((a, b) => sig.ids.indexOf(a.id) - sig.ids.indexOf(b.id));
     card.append(h(`<div class="etq">${sig.ejercicio ? 'Palabras nuevas' : 'Palabras para volver a aprender'}${sig.pendientes > sig.ids.length ? ` · ${sig.ids.length} de ${sig.pendientes}` : ''}</div>`));
     card.append(h(`<p class="instr">${sig.ejercicio ? 'Antes del ejercicio, conoce estas palabras:' : 'Estas palabras todavía no las dominas. Míralas con calma: volverán en tu repaso.'}</p>`));
-    const t = h(`<table class="vocab"></table>`);
-    voc.forEach(v => t.append(h(`<tr><td class="ru">${esc(v.lema)}</td><td>${esc(v.traduccion || '')}</td><td class="cat">${esc(v.categoria || '')}</td></tr>`)));
-    card.append(t);
+    // palabras con lámina temática: se presentan sobre la imagen; el resto, en la lista
+    const enLam = await agruparEnLaminas(voc.map(v => v.id));
+    for (const [lam, idsL] of enLam) card.append(await laminaBloque(lam, new Set(idsL), voc));
+    const resto = voc.filter(v => ![...enLam.values()].flat().includes(v.id));
+    if (resto.length) {
+      const t = h(`<table class="vocab"></table>`);
+      resto.forEach(v => { const tr = h(`<tr><td class="ru">${esc(v.lema)}</td><td>${esc(v.traduccion || '')}${v.regimen ? `<div class="sub regimen">${esc(v.regimen)}</div>` : ''}</td><td class="cat">${esc(v.categoria || '')}</td></tr>`); tr.querySelector('.ru').append(' ', botonVoz(v.lema)); t.append(tr); });
+      card.append(t);
+    }
     const b = h(`<div class="acciones"><button class="btn" type="button">Ya las vi, continuar →</button></div>`);
     b.querySelector('button').onclick = async e => { e.target.disabled = true; await api.registrar('intro', sig.ids); vInicio(); };
     card.append(b);
@@ -1082,7 +1160,7 @@ async function vEjercicio(id) {
   $app.append(card);
   const media = card.querySelector('.media');
   const esLectura = ['leer'].includes(c.tipo);
-  for (const m of mats) if (!(esLectura && m.tipo === 'texto')) media.append(await bloqueMaterial(m));
+  for (const m of mats) if (!(esLectura && m.tipo === 'texto') && !(c.tipo === 'lamina' && m.tipo === 'imagen')) media.append(await bloqueMaterial(m));
   if (c.nota) media.append(h(`<p class="nota-video">${esc(c.nota)}</p>`));
 
   let ejR = ej;
@@ -1427,6 +1505,7 @@ function tarjetasRepaso(items, vocab) {
       f.classList.add(ok ? 'ok' : 'mal');
       f.append(h(`<div class="marca-res ${ok ? 'ok' : 'mal'}">${ok ? '✓' : `✗ <span class="correcta">${esc(modo === 'p' ? v.lema : v.traduccion)}</span>`}</div>`));
       if (modo === 'p') f.querySelector('.marca-res').append(' ', botonVoz(v.lema));
+      if (v.regimen) f.append(h(`<div class="sub regimen">${esc(v.lema)}: ${esc(v.regimen)}</div>`));
       return `${id}|${ok ? 1 : 0}|${modo}`;
     });
     try { await api.registrar('tarjeta', refs); } catch (err) { acc.append(h(`<p class="error">${esc(err.message)}</p>`)); e.target.disabled = false; return; }
@@ -1484,17 +1563,18 @@ function tecladoRuso(card) {
 
 // ---------------------------------------------------------------- panel docente
 const TABLAS = { habilidades: 'habilidades', gramatica: 'gramatica', pronunciacion: 'pronunciacion', vocabulario: 'vocabulario', temas: 'temas',
-  escenarios: 'escenarios', tipos_ejercicio: 'tipos_ejercicio', materiales: 'materiales', ejercicios: 'ejercicios' };
+  escenarios: 'escenarios', tipos_ejercicio: 'tipos_ejercicio', materiales: 'materiales', ejercicios: 'ejercicios', laminas: 'laminas' };
 const COLS = {
   habilidades: ['id','nombre','descripcion','como_se_mide','estandar_a1','estandar_a2','estandar_b1','estandar_b2','estandar_c1'],
   gramatica: ['id','nombre','nivel','descripcion','prerrequisitos','ejemplo','explicacion'], pronunciacion: ['id','nombre','nivel','descripcion','prerrequisitos','ejemplo','explicacion','disparadores'],
-  vocabulario: ['id','lema','traduccion','categoria','nivel','escenarios','temas','uso'], temas: ['id','nombre'],
+  vocabulario: ['id','lema','traduccion','categoria','nivel','escenarios','temas','uso','regimen'], temas: ['id','nombre'],
   escenarios: ['id','nombre','nivel','temas','orden','objetivo_comunicativo','gramatica_foco','pronunciacion_foco'],
   materiales: ['id','titulo','tipo','fuente','inicio','fin','nivel','escenarios','temas','gramatica_presente','transcripcion','licencia','origen','revisado','funcion'],
   tipos_ejercicio: ['id','nombre','descripcion','habilidades_principales','habilidades_secundarias','material','tipos_material_compatibles','generable_ia','equivalente_h5p','nivel_minimo'],
   ejercicios: ['id','tipo_ejercicio','material','escenario','gramatica_objetivo','vocabulario_objetivo','titulo','categoria','instrucciones','contenido','prerrequisitos','orden'],
+  laminas: ['id','titulo','tema','nivel','imagen','puntos'],
 };
-const ORDEN_IMPORT = ['habilidades','gramatica','pronunciacion','temas','vocabulario','escenarios','tipos_ejercicio','materiales','ejercicios'];
+const ORDEN_IMPORT = ['habilidades','gramatica','pronunciacion','temas','vocabulario','escenarios','tipos_ejercicio','materiales','ejercicios','laminas'];
 
 async function vDocente(tab = 'alumnos') {
   if (perfil?.rol !== 'docente') return vInicio();
@@ -1988,15 +2068,76 @@ function editarRegla(g, alGuardar) {
   f.querySelectorAll('[data-k]').forEach(i => i.oninput = pintar); pintar();
 }
 
+// Editor de láminas: elegir lámina (o crear una con una imagen ya subida), buscar una palabra y tocar la imagen para marcarla
+function editorLaminas() {
+  const el = h(`<details class="tarjeta"><summary><b>Láminas temáticas (imagen con palabras)</b></summary>
+    <p class="sub">Cada lámina es una imagen (material Mxxx.jpg, subida en «Subir audios e imágenes») con un punto sobre cada objeto. Las palabras nuevas que estén en una lámina se presentan sobre la imagen en vez de en lista. Para marcar: busca la palabra, elígela y toca en la imagen dónde está.</p>
+    <div class="acciones"><select data-l><option value="">— lámina —</option></select> <button class="btn sec" type="button" data-n>+ Nueva</button></div>
+    <div data-ed></div></details>`);
+  const selL = el.querySelector('[data-l]'), ed = el.querySelector('[data-ed]');
+  const cargar = async () => { laminasCache = null; const L = await laminas(); selL.innerHTML = '<option value="">— lámina —</option>' + L.map(l => `<option value="${esc(l.id)}">${esc(l.id)} · ${esc(l.titulo || '')} (${l.puntos.length})</option>`).join(''); return L; };
+  el.addEventListener('toggle', () => { if (el.open && selL.options.length < 2) cargar(); });
+  el.querySelector('[data-n]').onclick = async () => {
+    const L = await laminas(); const n = 'L' + String(1 + Math.max(0, ...L.map(l => Number(l.id.slice(1)) || 0))).padStart(3, '0');
+    editar({ id: n, titulo: '', tema: '', nivel: 'A1', imagen: '', puntos: [] });
+  };
+  selL.onchange = async () => { const l = (await laminas()).find(x => x.id === selL.value); if (l) editar(structuredClone(l)); };
+  async function editar(l) {
+    ed.innerHTML = '';
+    const f = h(`<div><div class="campo"><label>Título</label><input data-k="titulo" value="${esc(l.titulo || '')}"></div>
+      <div class="acciones"><label>Imagen (material) <input data-k="imagen" value="${esc(l.imagen || '')}" placeholder="M602" style="width:90px"></label><label>Nivel <input data-k="nivel" value="${esc(l.nivel || '')}" style="width:60px"></label><label>Tema <input data-k="tema" value="${esc(l.tema || '')}" style="width:80px"></label></div>
+      <div class="buscador-prod"><input data-b placeholder="Buscar la palabra a marcar: кровать, cama…" autocomplete="off"><div class="sug"></div></div>
+      <p class="sub" data-msg>Elige una palabra y luego toca la imagen.</p><div data-img></div><ol data-pts class="lamina-lista"></ol>
+      <div class="acciones"><button class="btn" type="button" data-g>Guardar lámina</button><span class="ok-msg"></span></div></div>`);
+    ed.append(f);
+    let actual = null; const nombres = new Map();
+    const pintar = async () => {
+      l.imagen = f.querySelector('[data-k="imagen"]').value.trim();
+      const box = f.querySelector('[data-img]'); box.innerHTML = '';
+      if (!l.imagen) { box.append(h(`<p class="sub">Escribe el código de la imagen (Mxxx).</p>`)); return; }
+      const im = await laminaImagen(l, new Set(l.puntos.map(p => p.v)), v => l.puntos.findIndex(p => p.v === v) + 1);
+      im.style.cursor = 'crosshair';
+      im.onclick = ev => {
+        if (!actual) { f.querySelector('[data-msg]').textContent = 'Primero elige una palabra.'; return; }
+        const r = im.querySelector('img').getBoundingClientRect();
+        const x = Math.round(1000 * (ev.clientX - r.left) / r.width) / 10, y = Math.round(1000 * (ev.clientY - r.top) / r.height) / 10;
+        l.puntos = l.puntos.filter(p => p.v !== actual.id); l.puntos.push({ v: actual.id, x, y }); nombres.set(actual.id, actual.lema);
+        f.querySelector('[data-msg]').textContent = `✓ ${actual.lema} marcada. Elige otra palabra.`; actual = null; pintar();
+      };
+      box.append(im);
+      const ol = f.querySelector('[data-pts]'); ol.innerHTML = '';
+      l.puntos.forEach((p, i) => { const li = h(`<li>${esc(nombres.get(p.v) || p.v)} <button type="button" class="btn sec" style="padding:0 8px">✗</button></li>`); li.querySelector('button').onclick = () => { l.puntos.splice(i, 1); pintar(); }; ol.append(li); });
+    };
+    const ids = l.puntos.map(p => p.v);
+    if (ids.length) (await api.vocabulario(ids)).forEach(v => nombres.set(v.id, v.lema));
+    f.querySelector('[data-k="imagen"]').onchange = pintar;
+    const b = f.querySelector('[data-b]'), sug = f.querySelector('.sug'); let tb = null;
+    b.oninput = () => { clearTimeout(tb); tb = setTimeout(async () => {
+      sug.innerHTML = ''; if (b.value.trim().length < 2) return;
+      for (const v of await api.buscarVocab(b.value.trim())) { const x = h(`<div class="fila-sug"><span><b>${esc(v.lema)}</b> <small class="sub">${esc(v.id)} · ${esc(v.traduccion || '')}</small></span><button type="button" class="btn sec">Elegir</button></div>`);
+        x.querySelector('button').onclick = () => { actual = v; sug.innerHTML = ''; b.value = ''; f.querySelector('[data-msg]').textContent = `Toca en la imagen dónde está «${v.lema}».`; }; sug.append(x); }
+    }, 250); };
+    f.querySelector('[data-g]').onclick = async ev => {
+      ['titulo', 'nivel', 'tema'].forEach(k => l[k] = f.querySelector(`[data-k="${k}"]`).value.trim());
+      ev.target.disabled = true;
+      try { await api.guardarLamina({ id: l.id, titulo: l.titulo, tema: l.tema, nivel: l.nivel, imagen: l.imagen, puntos: l.puntos }); f.querySelector('.ok-msg').textContent = '✓ Guardada.'; await cargar(); selL.value = l.id; }
+      catch (e) { f.querySelector('.ok-msg').textContent = '✗ ' + e.message + ' (¿ejecutaste el SQL 25?)'; }
+      ev.target.disabled = false;
+    };
+    pintar();
+  }
+  return el;
+}
+
 // Descarga del contenido actual de la plataforma, con las mismas hojas y columnas que la importación
 const NOMBRE_HOJA = { habilidades: 'Habilidades', gramatica: 'Gramatica', pronunciacion: 'Pronunciacion', vocabulario: 'Vocabulario', temas: 'Temas',
-  escenarios: 'Escenarios', tipos_ejercicio: 'Tipos_ejercicio', materiales: 'Materiales', ejercicios: 'Ejercicios' };
+  escenarios: 'Escenarios', tipos_ejercicio: 'Tipos_ejercicio', materiales: 'Materiales', ejercicios: 'Ejercicios', laminas: 'Laminas' };
 async function descargarContenido(out) {
   const XLSX = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
   const wb = XLSX.utils.book_new();
   for (const t of ORDEN_IMPORT) {
     out(`Leyendo ${t}…`);
-    const filas = (await api.tablaCompleta(TABLAS[t])).map(r => Object.fromEntries(COLS[t].map(c => {
+    const filas = (await api.tablaCompleta(TABLAS[t]).catch(() => [])).map(r => Object.fromEntries(COLS[t].map(c => {
       const v = r[c]; return [c, v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : v];
     })));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas, { header: COLS[t] }), NOMBRE_HOJA[t]);
@@ -2014,6 +2155,7 @@ async function tContenido(el) {
     <input id="br" placeholder="Ej.: genitivo, G045, ы"><div class="lista" id="lr" style="margin-top:8px"></div></div>`));
   el.append(h(`<div class="tarjeta"><h2 style="margin-top:0">Editar palabras</h2><p class="sub">Lo que se muestra en las tarjetas de palabras nuevas y de repaso. Busca en ruso, en español o por código (V…).</p>
     <input id="bv" placeholder="Ej.: это, casa, V0123"><div class="lista" id="lv" style="margin-top:8px"></div></div>`));
+  el.append(editorLaminas());
   el.append(h(`<div class="tarjeta"><h2 style="margin-top:0">Importar hoja de contenido</h2>
     <p class="sub">Sube un .xlsx con las hojas del contenido (el descargado arriba, o la hoja de Google: Archivo → Descargar → Microsoft Excel). Actualiza filas existentes y agrega las nuevas. Ojo: lo que importes reemplaza las ediciones hechas aquí en esas mismas filas.</p>
     <input type="file" accept=".xlsx" id="fx"> <button class="btn" id="bx" type="button">Importar</button></div>`));
@@ -2031,7 +2173,7 @@ async function tContenido(el) {
       lv.innerHTML = ''; if (q.length < 2) return;
       for (const v of await api.buscarVocab(q)) {
         const f = h(`<div class="fila"><div class="txt"><b>${esc(v.lema)}</b><small>${esc(v.id)} · ${esc(v.traduccion || '')}${v.uso ? ' · ' + esc(v.uso) : ''}</small></div><button class="btn sec" type="button">✏️ Editar</button></div>`);
-        f.querySelector('button').onclick = () => editarFila('vocabulario', v, [['lema', 'Palabra en ruso (con tilde de acento si quieres: заво́д)'], ['traduccion', 'Traducción'], ['categoria', 'Categoría gramatical'],
+        f.querySelector('button').onclick = () => editarFila('vocabulario', v, [['lema', 'Palabra en ruso (con tilde de acento si quieres: заво́д)'], ['traduccion', 'Traducción'], ['categoria', 'Categoría gramatical'], ['regimen', 'Qué caso pide (verbos; vacío si no aplica). Ej.: кому? (dativo) + что? (acusativo)'],
           ['uso', 'Uso en el curso', [{ v: 'activo', t: 'activo (el alumno debe producirla)' }, { v: 'pasivo', t: 'pasivo (solo reconocerla)' }]]], () => { vocabCache = null; vDocente('contenido'); });
         lv.append(f);
       }
@@ -2064,6 +2206,7 @@ async function tContenido(el) {
         const o = {}; for (const c of COLS[t]) if (c in r) o[c] = r[c] === '' ? null : r[c];   // columnas que no están en la hoja no se tocan
         o.id = String(o.id).trim();
         if ('orden' in o) o.orden = o.orden == null ? null : Number(o.orden);
+        if (t === 'laminas' && 'puntos' in o) { try { o.puntos = o.puntos ? JSON.parse(o.puntos) : []; } catch { malas++; continue; } }
         if (t === 'ejercicios' && 'contenido' in o) { try { o.contenido = o.contenido ? JSON.parse(o.contenido) : null; } catch { malas++; continue; } }
         limpias.push(o);
       }
