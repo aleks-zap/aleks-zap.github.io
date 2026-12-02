@@ -4,7 +4,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-02c';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-02b';   // cambia junto con version.json en cada publicación
 document.title = NOMBRE_CURSO;
 { const mk = document.querySelector('.marca'); if (mk) { const [a, ...b] = NOMBRE_CURSO.split(' '); mk.innerHTML = `${String(a).replace(/</g,'')} <span>${b.join(' ').replace(/</g,'')}</span>`; } }
 // idioma que enseña esta copia: todo sale de config.js → IDIOMA (no hay valores de otro idioma por defecto)
