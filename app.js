@@ -1,9 +1,10 @@
 import { SUPABASE_URL, SUPABASE_KEY, NOMBRE_CURSO, PRECIOS, NIVELES_A_LA_VENTA, IDIOMA as IDIOMA0 } from './config.js';
+import * as CONFIG from './config.js';   // datos opcionales (OTROS_CURSOS): si una copia no los tiene, no falla
 import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, resumenPalabras, proyeccion, textoProyeccion, seleccionActiva, sortearPreguntas, itemDeRef, ORALES, HABILIDADES, HABILIDAD, EJ_REPASO, EJ_UBICACION, palabrasEnTexto, fechaLocal, configurarIdioma } from './motor.js';
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-02a';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-02b';   // cambia junto con version.json en cada publicación
 document.title = NOMBRE_CURSO;
 { const mk = document.querySelector('.marca'); if (mk) { const [a, ...b] = NOMBRE_CURSO.split(' '); mk.innerHTML = `${String(a).replace(/</g,'')} <span>${b.join(' ').replace(/</g,'')}</span>`; } }
 // idioma que enseña esta copia: todo sale de config.js → IDIOMA (no hay valores de otro idioma por defecto)
@@ -918,13 +919,41 @@ async function vInicio() {
   let { m, escenarios, vocab } = await cargarModelo(intentos, eventos, !!perfil?.orales_zoom);
   if (perfil?.rol === 'docente') {                    // el docente no recibe tareas: ve las lecciones en vista previa
     const pan = panorama(m);
-    $app.innerHTML = `<h1>Lecciones</h1><p class="sub">Vista previa de todas las lecciones, con sus ejercicios en el orden en que los recibiría un alumno que empieza de cero (el orden real se adapta a cada alumno). Los informes de alumnos están en «Panel docente».</p>`;
-    const l = h(`<div class="lista"></div>`);
-    for (const s0 of m.esc) {
-      const r = pan.porLeccion.get(s0.id);
-      l.append(h(`<a class="fila" href="#/e/${s0.id}"><div class="txt"><b>${esc(s0.id)} · ${esc(s0.nombre)}</b><small>${esc(s0.nivel || '')} · ${r.orden.length} ejercicios${r.practica.length ? ` · ${r.practica.length} de práctica adicional` : ''}</small></div></a>`));
+    $app.innerHTML = `<h1>Lecciones</h1><p class="sub">Vista previa de las lecciones, con sus ejercicios en el orden en que los recibiría un alumno que empieza de cero (el orden real se adapta a cada alumno). Los informes de alumnos están en «Panel docente».</p>`;
+    // cambiar de curso (otro idioma): cada curso es un sitio aparte, con su propia cuenta
+    const otros = (CONFIG.OTROS_CURSOS || []).filter(c => c && c.url);
+    if (otros.length) {
+      const sc = h(`<div class="campo" style="max-width:340px"><label>Curso</label><select><option selected>${esc(NOMBRE_CURSO)}</option>${otros.map((c, i) => `<option value="${i}">${esc(c.nombre || c.url)}</option>`).join('')}</select></div>`);
+      sc.querySelector('select').onchange = ev => { const c = otros[ev.target.value]; if (c) location.href = c.url; };
+      $app.querySelector('h1').after(sc);
     }
-    if (pan.sinLeccion.length) l.append(h(`<a class="fila" href="#/e/_practica"><div class="txt"><b>Práctica sin lección asignada</b><small>${pan.sinLeccion.length} ejercicios cuya regla todavía no se enseña en ninguna lección (sobre todo A2)</small></div></a>`));
+    // pestañas por nivel
+    const NIV = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+    const porNivel = new Map();
+    for (const s0 of m.esc) { const n = s0.nivel || 'A1'; if (!porNivel.has(n)) porNivel.set(n, []); porNivel.get(n).push(s0); }
+    const niveles = [...porNivel.keys()].sort((a, b) => NIV.indexOf(a) - NIV.indexOf(b));
+    const claveNiv = `lecciones_nivel_${sesion?.user?.id || 'demo'}`;
+    let nivSel = (() => { try { return localStorage.getItem(claveNiv); } catch { return null; } })();
+    if (!porNivel.has(nivSel)) nivSel = niveles[0];
+    const pes = h(`<div class="pestanas"></div>`);
+    const l = h(`<div class="lista"></div>`);
+    const pintar = () => {
+      pes.innerHTML = '';
+      for (const n of niveles) {
+        const b = h(`<button type="button" class="${n === nivSel ? 'activo' : ''}">${esc(n)} (${porNivel.get(n).length})</button>`);
+        b.onclick = () => { nivSel = n; try { localStorage.setItem(claveNiv, n); } catch {} pintar(); };
+        pes.append(b);
+      }
+      l.innerHTML = '';
+      for (const s0 of porNivel.get(nivSel) || []) {
+        const r = pan.porLeccion.get(s0.id);
+        l.append(h(`<a class="fila" href="#/e/${s0.id}"><div class="txt"><b>${esc(s0.id)} · ${esc(s0.nombre)}</b><small>${esc(s0.nivel || '')} · ${r.orden.length} ejercicios${r.practica.length ? ` · ${r.practica.length} de práctica adicional` : ''}</small></div></a>`));
+      }
+      if (pan.sinLeccion.length) l.append(h(`<a class="fila" href="#/e/_practica"><div class="txt"><b>Práctica sin lección asignada</b><small>${pan.sinLeccion.length} ejercicios cuya regla todavía no se enseña en ninguna lección (todos los niveles)</small></div></a>`));
+    };
+    pintar();
+    if (niveles.length < 2) $app.append(h(`<p class="sub">Por ahora solo hay lecciones de ${esc(niveles[0] || 'A1')} en la base de datos. Las de otros niveles aparecen aquí, en su propia pestaña, al importarlas.</p>`));
+    $app.append(pes);
     $app.append(l);
     return;
   }
