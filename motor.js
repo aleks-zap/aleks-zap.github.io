@@ -25,10 +25,10 @@ const INTERVALOS_DIAS = [1, 3, 7, 21, 60];
 const PESO_REGLA = 12;          // una regla nueva "pesa" como 12 palabras nuevas
 export const PALABRAS_POR_TARJETA = 12;
 
-// Idioma que se enseña (config.js → IDIOMA). Por defecto, ruso; app.js llama a configurarIdioma al arrancar.
-export let ALFABETO = [['EJ0003', 'АОКМТС'], ['EJ0007', 'РУВХН'], ['EJ0013', 'БИЛГПДФЗЭ'], ['EJ0018', 'ЖЧЦШЩЮЯЁЙЫЬЪЕ']];
-let LETRAS = 'а-яё', EQUIV = [['ё', 'е']], NOMBRE_IDIOMA = 'ruso';
-let RE_PALABRA = /[а-яё]+(?:-[а-яё]+)*/g, RE_MAYUS = /[А-ЯЁ]/g;
+// Idioma que se enseña (config.js → IDIOMA). app.js llama a configurarIdioma al arrancar; antes de eso no hay idioma.
+export let ALFABETO = [];
+let LETRAS = 'a-z', EQUIV = [], NOMBRE_IDIOMA = '';
+let RE_PALABRA = /[a-z]+(?:-[a-z]+)*/g, RE_MAYUS = /[A-Z]/g;
 export function configurarIdioma(I = {}) {
   if (I.alfabeto) ALFABETO = I.alfabeto;
   if (I.letras) LETRAS = I.letras;
@@ -99,7 +99,7 @@ export function prepararModelo({ escenarios, ejercicios, tipos, intentos, evento
     const extra = e.reqReglas.flatMap(gruposRegla);
     if (extra.length) e.reqEj = [...new Set([...e.reqEj, ...extra])];
   }
-  const ctx = { formas };
+  const ctx = { formas, vocab };
   for (const e of ejs) Object.assign(e, focoEjercicio(ctx, e));
   const porId = new Map(ejs.map(e => [e.id, e]));
   // lo que el alumno ya conoce: lo presentado + lo que exigían los ejercicios que ya hizo
@@ -191,7 +191,11 @@ function focoEjercicio(ctx, e) {
   for (const p of c.pairs || []) ver.push(p[0]);
   ver.push(...(c.tiles || []), ...Object.values(c.categorias || {}).flat());
   // tarjetas para descubrir: enseñan sus palabras (no son prerrequisito) y se practican como reconocimiento
-  const ensena = tipo === 'descubrir' ? [...new Set((c.tarjetas || []).flatMap(t => idsEnTexto(ctx, t.ru, null)))] : [];
+  // un nombre propio con mayúscula (Сахара, el desierto) no enseña la palabra común con las mismas letras (сахара, de сахар)
+  const mayus = w => { const l = String(w || '').trim().charAt(0); return l !== l.toLowerCase(); };
+  const soloNombre = w => /^[\p{L}\u0301-]+$/u.test(String(w || '').trim());   // una sola palabra sin signos (no «Приходи!» ni frases)
+  const mismaClase = (t, id) => !ctx.vocab?.[id] || !soloNombre(t.ru) || mayus(t.ru) === mayus(ctx.vocab[id].lema);
+  const ensena = tipo === 'descubrir' ? [...new Set((c.tarjetas || []).flatMap(t => idsEnTexto(ctx, t.ru, null).filter(id => mismaClase(t, id))))] : [];
   ver.push(...(c.tarjetas || []).map(t => t.ru));
   if (tipo === 'conjunto') prod.push(...(c.answers || []).map(a => Array.isArray(a) ? a[0] : a));
   const focoP = new Set(prod.flatMap(t => idsEnTexto(ctx, t, perm)));
