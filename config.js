@@ -9,11 +9,16 @@ export const PRECIOS = {
   anual: { precio: '$129', periodo: ' / año', nota: 'equivale a $10,75 al mes (ahorras 28 %)' },
   nivel: { precio: '$79', periodo: ' pago único' },
 };
+// Otros cursos (otros idiomas) para cambiar de curso desde «Lecciones» (solo docente). Cada curso es un sitio aparte con su propia cuenta.
+// Ejemplo: [{ nombre: 'Inglés desde cero', url: 'https://aleks-zap.github.io/ingles/' }]
+export const OTROS_CURSOS = [{ nombre: 'Inglés desde cero', url: 'https://aleks-zap.github.io/ingles/' }];
+
 // Niveles que ya se pueden comprar; los demás aparecen como «próximamente».
 export const NIVELES_A_LA_VENTA = ['A1'];
 
 // Idioma que enseña esta copia de la plataforma. Para otro idioma: copia la carpeta web, cambia este bloque,
-// SUPABASE_URL / SUPABASE_KEY (proyecto Supabase propio), NOMBRE_CURSO, manifest.webmanifest, terminos.html y ubicacion.json.
+// SUPABASE_URL / SUPABASE_KEY (proyecto Supabase propio), NOMBRE_CURSO, index.html, manifest.webmanifest, terminos.html, ubicacion.json y formas.json.
+// No hay valores por defecto de otro idioma: si falta un dato obligatorio, la plataforma muestra «Falta configurar el idioma».
 export const IDIOMA = {
   codigo: 'ru',                // código ISO: voz del dispositivo, transcripción y corrección con IA
   voz: 'ru-RU',                // voz del dispositivo
