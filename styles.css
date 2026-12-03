@@ -236,3 +236,10 @@ kbd{border:1px solid var(--linea);border-bottom-width:2px;border-radius:5px;padd
 .lamina-lista{margin:6px 0 4px 22px;padding:0}
 .lamina-lista li{margin:4px 0}
 .lamina-caja{margin:10px 0}
+
+/* menú de cursos (un solo sitio para todos los idiomas) */
+.sel-curso { font: inherit; font-size: .9rem; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--linea); background: var(--papel); color: inherit; max-width: 46vw; }
+.cursos-publico { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 4px; }
+.cursos-publico a { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--linea); text-decoration: none; color: inherit; }
+.cursos-publico a.activo { background: var(--acento); color: #fff; border-color: transparent; }
+.chip-curso { display: inline-block; font-size: .75rem; padding: 1px 7px; border-radius: 999px; background: #efe9dc; margin-left: 4px; }

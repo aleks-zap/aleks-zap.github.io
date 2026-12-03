@@ -1,10 +1,29 @@
-import { SUPABASE_URL, SUPABASE_KEY, NOMBRE_CURSO, PRECIOS, NIVELES_A_LA_VENTA, IDIOMA as IDIOMA0 } from './config.js';
-import * as CONFIG from './config.js';   // datos opcionales (OTROS_CURSOS): si una copia no los tiene, no falla
+import { SUPABASE_URL, SUPABASE_KEY, PRECIOS, CURSOS } from './config.js';
 import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, resumenPalabras, proyeccion, textoProyeccion, seleccionActiva, sortearPreguntas, itemDeRef, ORALES, HABILIDADES, HABILIDAD, EJ_REPASO, EJ_UBICACION, palabrasEnTexto, fechaLocal, configurarIdioma } from './motor.js';
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-02c';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-03b';   // cambia junto con version.json en cada publicación
+// ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
+// Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
+// Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
+const QS = new URLSearchParams(location.search);
+const cursoDe = x => Object.keys(CURSOS).find(k => k === x || CURSOS[k].slug === x) || null;
+const CURSO_PEDIDO = cursoDe(QS.get('curso'));
+const CURSO = (() => {
+  let c = CURSO_PEDIDO; if (!c) try { c = cursoDe(localStorage.getItem('curso')); } catch {}
+  return c || Object.keys(CURSOS).find(k => CURSOS[k].activo) || Object.keys(CURSOS)[0];
+})();
+try { localStorage.setItem('curso', CURSO); } catch {}
+const CUR = CURSOS[CURSO], IDIOMA0 = CUR.idioma, NOMBRE_CURSO = CUR.nombreCurso, NIVELES_A_LA_VENTA = CUR.nivelesALaVenta || [];
+const MEDIOS = CUR.carpetaMedios || '';                  // carpeta del curso en Storage → materiales
+function cambiarCurso(c) {
+  if (!CURSOS[c] || c === CURSO) return;
+  try { localStorage.setItem('curso', c); } catch {}
+  const u = location.pathname + (QS.has('demo') ? '?demo=' + encodeURIComponent(QS.get('demo')) : '');
+  if (location.pathname + location.search === u) { location.hash = '#/'; location.reload(); } else location.href = u + '#/';
+}
+const enlaceCurso = c => `${location.pathname}?curso=${encodeURIComponent(CURSOS[c].slug || c)}`;
 document.title = NOMBRE_CURSO;
 { const mk = document.querySelector('.marca'); if (mk) { const [a, ...b] = NOMBRE_CURSO.split(' '); mk.innerHTML = `${String(a).replace(/</g,'')} <span>${b.join(' ').replace(/</g,'')}</span>`; } }
 // idioma que enseña esta copia: todo sale de config.js → IDIOMA (no hay valores de otro idioma por defecto)
@@ -12,7 +31,7 @@ const OBLIGATORIOS_IDIOMA = ['codigo', 'voz', 'transcripcion', 'nombre', 'adjeti
   'pruebaVoz', 'sobreMi', 'escribeAqui', 'leccionesPrueba', 'leccionesInicio', 'heroe', 'publico', 'pruebaIncluye', 'finPrueba'];
 const FALTAN_IDIOMA = OBLIGATORIOS_IDIOMA.filter(k => IDIOMA0?.[k] == null || IDIOMA0[k] === '' || (Array.isArray(IDIOMA0[k]) && !IDIOMA0[k].length));
 if (FALTAN_IDIOMA.length) {
-  document.getElementById('app').innerHTML = `<div class="tarjeta"><h2>Falta configurar el idioma</h2><p>En <b>config.js</b>, bloque <b>IDIOMA</b>, faltan: ${FALTAN_IDIOMA.join(', ')}.</p></div>`;
+  document.getElementById('app').innerHTML = `<div class="tarjeta"><h2>Falta configurar el idioma</h2><p>En <b>config.js</b>, curso <b>${CURSO}</b>, bloque <b>idioma</b>, faltan: ${FALTAN_IDIOMA.join(', ')}.</p></div>`;
   throw new Error('config.js: faltan datos de IDIOMA: ' + FALTAN_IDIOMA.join(', '));
 }
 // opcionales: sin alfabeto propio, sin teclado, sin cursiva, sin equivalencias
@@ -22,7 +41,7 @@ function esc0(x) { return String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp
 const RE_IDIOMA = new RegExp(`[${IDIOMA.letras}]`, 'i');                  // ¿el texto tiene letras del idioma? (solo útil si su alfabeto es propio)
 const RE_HABLANTE = new RegExp(`^[${IDIOMA.letras.toUpperCase()}A-Z][^:]{0,20}:`);   // «Анна: …» al inicio de una línea de diálogo
 const conEquiv = t => (IDIOMA.equivalencias || []).reduce((x, [a, b]) => x.split(a).join(b), t);
-const DEMO = new URLSearchParams(location.search).has('demo');
+const DEMO = QS.has('demo');
 const $app = document.getElementById('app');
 const $nav = document.getElementById('nav');
 
@@ -50,11 +69,17 @@ async function crearSupabase() {
   const { createClient } = await import('./supabase.mjs')   // copia propia (v2.119.1): no depende de un CDN externo al abrir;
   sb = createClient(SUPABASE_URL, SUPABASE_KEY);
   const ok = r => { if (r.error) throw r.error; return r.data; };
+  const C = CURSO;
+  const CONT = new Set(['gramatica', 'pronunciacion', 'vocabulario', 'escenarios', 'materiales', 'ejercicios', 'laminas']);   // contenido propio de cada curso
+  const ruta = p => MEDIOS + p;                          // archivos del curso en Storage → materiales
+  const MAT = ['plan', 'plan_nivel', 'plan_hasta', 'orales_zoom'];   // datos de la matrícula (por curso), no del perfil
+  const conMatricula = (p, ms) => { const m = (ms || []).find(x => x.curso === C); return { ...p, matriculas: ms || [], matriculado: !!m,
+    plan: m?.plan ?? null, plan_nivel: m?.plan_nivel ?? null, plan_hasta: m?.plan_hasta ?? null, orales_zoom: !!m?.orales_zoom }; };
   return {
     async sesion() { return (await sb.auth.getSession()).data.session; },
     async login(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
     async logout() { await sb.auth.signOut(); },
-    async registro(nombre, email, password) { return ok(await sb.auth.signUp({ email, password, options: { data: { nombre, terminos_cuenta: TERMINOS_CUENTA }, emailRedirectTo: location.origin + location.pathname } })); },
+    async registro(nombre, email, password) { return ok(await sb.auth.signUp({ email, password, options: { data: { nombre, terminos_cuenta: TERMINOS_CUENTA, curso: C }, emailRedirectTo: location.origin + location.pathname } })); },
     async recuperar(email) { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname + '#/nueva-clave' })); },
     async nuevaClave(password) { ok(await sb.auth.updateUser({ password })); },
     async cambiarNombre(nombre) { ok(await sb.rpc('cambiar_mi_nombre', { p_nombre: nombre })); },
@@ -66,18 +91,18 @@ async function crearSupabase() {
       if (r.error) throw new Error('La contraseña actual no es correcta.');
       ok(await sb.auth.updateUser({ password: nueva }));
     },
-    async reportar(o) { ok(await sb.from('reportes').insert(o)); },
+    async reportar(o) { ok(await sb.from('reportes').insert({ curso: C, ...o })); },
     async reportes() { return ok(await sb.from('reportes').select('*').order('creado_en', { ascending: false }).limit(200)); },
     async resolverReporte(id) { ok(await sb.from('reportes').update({ estado: 'resuelto' }).eq('id', id)); },
     async ajustes() { return ok(await sb.from('ajustes').select('*')); },
     async espacio() { return ok(await sb.rpc('espacio_usado')); },
     async guardarAjuste(clave, valor) { ok(await sb.from('ajustes').upsert({ clave, valor })); },
     async usoIA() { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return ok(await sb.from('uso_ia').select('costo_usd,modelo,tarea').gte('creado_en', d.toISOString())); },
-    async generarRepaso(datos) { const r = await sb.functions.invoke('corregir', { body: { accion: 'generar', ...datos } }); if (r.error) throw r.error; if (!r.data?.items) throw new Error(r.data?.omitido || r.data?.error || 'sin tarea'); return r.data; },
-    async evaluarPronunciacion(audio, texto) { const r = await sb.functions.invoke('pronunciacion', { body: { audio, texto } }); if (r.error) throw r.error; return r.data; },
+    async generarRepaso(datos) { const r = await sb.functions.invoke('corregir', { body: { accion: 'generar', curso: C, ...datos } }); if (r.error) throw r.error; if (!r.data?.items) throw new Error(r.data?.omitido || r.data?.error || 'sin tarea'); return r.data; },
+    async evaluarPronunciacion(audio, texto) { const r = await sb.functions.invoke('pronunciacion', { body: { audio, texto, curso: C } }); if (r.error) throw r.error; return r.data; },
     async corregirIA(intento_id) { const r = await sb.functions.invoke('corregir', { body: { intento_id } }); if (r.error) throw r.error; return r.data; },
     async funcionClase(body) {
-      const r = await sb.functions.invoke('clase', { body });
+      const r = await sb.functions.invoke('clase', { body: { curso: C, ...body } });
       if (r.error) { let m = r.error.message; try { m = (await r.error.context.json()).error || m; } catch {} throw new Error(m); }
       if (r.data?.omitido) throw new Error(r.data.omitido);
       return r.data;
@@ -93,8 +118,8 @@ async function crearSupabase() {
       if (!r.ok) { const e = new Error(out?.detail?.message || (typeof out?.detail === 'string' ? out.detail : '') || `ElevenLabs respondió ${r.status}`); e.status = r.status; throw e; }
       return out;
     },
-    async examenes(todos = false) { let q = sb.from('examenes').select('*').order('iniciado_en', { ascending: false }); if (!todos) q = q.eq('usuario', sesion.user.id); return ok(await q); },
-    async crearExamen(o) { return ok(await sb.from('examenes').insert(o).select().single()); },
+    async examenes(todos = false) { let q = sb.from('examenes').select('*').eq('curso', C).order('iniciado_en', { ascending: false }); if (!todos) q = q.eq('usuario', sesion.user.id); return ok(await q); },
+    async crearExamen(o) { return ok(await sb.from('examenes').insert({ ...o, curso: C }).select().single()); },
     async actualizarExamen(id, o) { ok(await sb.from('examenes').update(o).eq('id', id)); },
     async subirFotoExamen(blob, path) { ok(await sb.storage.from('examenes').upload(path, blob, { contentType: 'image/jpeg' })); },
     async fotosExamen(uid, exId) {
@@ -105,39 +130,50 @@ async function crearSupabase() {
     },
     async certificados() { return ok(await sb.from('certificados').select('*').order('emitido_en', { ascending: false })); },
     async verificar(codigo) { const r = ok(await sb.rpc('verificar_certificado', { p_codigo: codigo })); return r[0] || null; },
-    async perfil(uid) { return ok(await sb.from('perfiles').select('*').eq('id', uid).single()); },
-    async todosEscenarios() { return ok(await sb.from('escenarios').select('*').order('orden')); },
-    async ejerciciosLigeros() { return ok(await sb.from('ejercicios').select('*').order('id')); },
+    async perfil(uid) {
+      const [p, ms] = await Promise.all([sb.from('perfiles').select('*').eq('id', uid).single(), sb.from('matriculas').select('*').eq('usuario', uid)]);
+      if (ms.error) return { ...ok(p), matriculas: [], matriculado: true };   // sin SQL 26: datos del perfil como antes
+      return conMatricula(ok(p), ok(ms));
+    },
+    async inscribirme() { ok(await sb.rpc('inscribirme', { p_curso: C })); },
+    async resumenCursos() {                                  // panel docente: todos los cursos juntos
+      const desde = new Date(Date.now() - 7 * 864e5).toISOString();
+      const [ms, it, pend] = await Promise.all([sb.from('matriculas').select('usuario,curso,plan'), sb.from('intentos').select('curso,alumno_id').gte('creado_en', desde).limit(10000),
+        sb.from('intentos').select('curso').in('estado', ['pendiente_docente', 'pendiente_ia']).neq('ejercicio_id', 'EJ_UBICACION').limit(5000)]);
+      return { matriculas: ok(ms), intentos: ok(it), pendientes: ok(pend) };
+    },
+    async todosEscenarios() { return ok(await sb.from('escenarios').select('*').eq('curso', C).order('orden')); },
+    async ejerciciosLigeros() { return ok(await sb.from('ejercicios').select('*').eq('curso', C).order('id')); },
     async vocabUso() {                                   // palabras del curso (activas y pasivas), en páginas de 1000
       const out = [];
       for (let i = 0; ; i += 1000) {
-        const r = ok(await sb.from('vocabulario').select('*').not('uso', 'is', null).order('id').range(i, i + 999));
+        const r = ok(await sb.from('vocabulario').select('*').eq('curso', C).not('uso', 'is', null).order('id').range(i, i + 999));
         out.push(...r); if (r.length < 1000) break;
       }
       return out;
     },
     async reglas() {
-      const [g, p] = await Promise.all([sb.from('gramatica').select('id,nombre,nivel,descripcion,ejemplo,prerrequisitos,explicacion'), sb.from('pronunciacion').select('*')]);
+      const [g, p] = await Promise.all([sb.from('gramatica').select('id,nombre,nivel,descripcion,ejemplo,prerrequisitos,explicacion').eq('curso', C), sb.from('pronunciacion').select('*').eq('curso', C)]);
       return [...ok(g), ...ok(p)];
     },
-    async vocabulario(lista) { return lista.length ? ok(await sb.from('vocabulario').select('*').in('id', lista)) : []; },
-    async misEventos() { return ok(await sb.from('eventos').select('tipo,ref,creado_en').eq('alumno_id', sesion.user.id)); },
-    async reiniciarAlumno(uid) { ok(await sb.from('eventos').delete().eq('alumno_id', uid)); ok(await sb.from('intentos').delete().eq('alumno_id', uid)); },
-    async eventosDe(uid) { return ok(await sb.from('eventos').select('tipo,ref,creado_en').eq('alumno_id', uid)); },
-    async registrar(tipo, refs) { ok(await sb.from('eventos').insert(refs.map(ref => ({ tipo, ref })))); },
-    async registrarPara(alumno_id, tipo, refs, creado_en) { ok(await sb.from('eventos').insert(refs.map(ref => ({ alumno_id, tipo, ref, ...(creado_en ? { creado_en } : {}) })))); },
+    async vocabulario(lista) { return lista.length ? ok(await sb.from('vocabulario').select('*').eq('curso', C).in('id', lista)) : []; },
+    async misEventos() { return ok(await sb.from('eventos').select('tipo,ref,creado_en').eq('curso', C).eq('alumno_id', sesion.user.id)); },
+    async reiniciarAlumno(uid) { ok(await sb.from('eventos').delete().eq('curso', C).eq('alumno_id', uid)); ok(await sb.from('intentos').delete().eq('curso', C).eq('alumno_id', uid)); },
+    async eventosDe(uid) { return ok(await sb.from('eventos').select('tipo,ref,creado_en').eq('curso', C).eq('alumno_id', uid)); },
+    async registrar(tipo, refs) { ok(await sb.from('eventos').insert(refs.map(ref => ({ tipo, ref, curso: C })))); },
+    async registrarPara(alumno_id, tipo, refs, creado_en) { ok(await sb.from('eventos').insert(refs.map(ref => ({ alumno_id, tipo, ref, curso: C, ...(creado_en ? { creado_en } : {}) })))); },
     async tipos() { return ok(await sb.from('tipos_ejercicio').select('id,nombre,habilidades_principales')); },
     async temas() { return ok(await sb.from('temas').select('*')); },
-    async gramaticaTodas() { return ok(await sb.from('gramatica').select('id,nombre')); },
-    async escenario(id) { return ok(await sb.from('escenarios').select('*').eq('id', id).single()); },
-    async ejerciciosEsc(id) { return ok(await sb.from('ejercicios').select('*').eq('escenario', id).order('id')); },
-    async ejercicio(id) { return ok(await sb.from('ejercicios').select('*').eq('id', id).single()); },
-    async conteoEjercicios() { return ok(await sb.from('ejercicios').select('id,escenario')); },
-    async materiales(lista) { return lista.length ? ok(await sb.from('materiales').select('*').in('id', lista)) : []; },
-    async materialesEsc(id) { return ok(await sb.from('materiales').select('*').ilike('escenarios', `%${id}%`).order('id')); },
-    async gramatica(lista) { return lista.length ? ok(await sb.from('gramatica').select('id,nombre,descripcion,ejemplo').in('id', lista)) : []; },
-    async misIntentos() { return ok(await sb.from('intentos').select('ejercicio_id,correcto,puntaje,estado,feedback,respuesta,creado_en').eq('alumno_id', sesion.user.id)); },
-    async guardarIntento(o) { return ok(await sb.from('intentos').insert(o).select().single()); },
+    async gramaticaTodas() { return ok(await sb.from('gramatica').select('id,nombre').eq('curso', C)); },
+    async escenario(id) { return ok(await sb.from('escenarios').select('*').eq('curso', C).eq('id', id).single()); },
+    async ejerciciosEsc(id) { return ok(await sb.from('ejercicios').select('*').eq('curso', C).eq('escenario', id).order('id')); },
+    async ejercicio(id) { return ok(await sb.from('ejercicios').select('*').eq('curso', C).eq('id', id).single()); },
+    async conteoEjercicios() { return ok(await sb.from('ejercicios').select('id,escenario').eq('curso', C)); },
+    async materiales(lista) { return lista.length ? ok(await sb.from('materiales').select('*').eq('curso', C).in('id', lista)) : []; },
+    async materialesEsc(id) { return ok(await sb.from('materiales').select('*').eq('curso', C).ilike('escenarios', `%${id}%`).order('id')); },
+    async gramatica(lista) { return lista.length ? ok(await sb.from('gramatica').select('id,nombre,descripcion,ejemplo').eq('curso', C).in('id', lista)) : []; },
+    async misIntentos() { return ok(await sb.from('intentos').select('id,ejercicio_id,correcto,puntaje,estado,feedback,respuesta,creado_en').eq('curso', C).eq('alumno_id', sesion.user.id)); },
+    async guardarIntento(o) { return ok(await sb.from('intentos').insert({ ...o, curso: C }).select().single()); },
     async subirGrabacion(blob) {
       const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
       const path = `${sesion.user.id}/${Date.now()}.${ext}`;
@@ -145,6 +181,7 @@ async function crearSupabase() {
       return path;
     },
     async url(bucket, path) {
+      if (bucket === 'materiales') path = ruta(path);
       const k = bucket + '/' + path;
       if (cacheUrl.has(k)) return cacheUrl.get(k);
       const r = await sb.storage.from(bucket).createSignedUrl(path, 60 * 60 * 6);
@@ -152,28 +189,37 @@ async function crearSupabase() {
       cacheUrl.set(k, u); return u;
     },
     // ---- docente
-    async upsert(tabla, filas) { ok(await sb.from(tabla).upsert(filas, { onConflict: 'id' })); },
+    async upsert(tabla, filas) { ok(await sb.from(tabla).upsert(CONT.has(tabla) ? filas.map(f => ({ ...f, curso: C })) : filas, { onConflict: CONT.has(tabla) ? 'curso,id' : 'id' })); },
     async actualizar(tabla, id, cambios) {                // edición desde el panel docente
-      const r = ok(await sb.from(tabla).update(cambios).eq('id', id).select('id'));
+      let q = sb.from(tabla).update(cambios).eq('id', id); if (CONT.has(tabla)) q = q.eq('curso', C);
+      const r = ok(await q.select('id'));
       if (!r.length) throw new Error('No se guardó (sin permiso o fila inexistente).');
     },
     async buscarVocab(q) {
       const t = q.replace(/[,()%*]/g, ' ').trim();
-      return ok(await sb.from('vocabulario').select('*').or(`lema.ilike.%${t}%,traduccion.ilike.%${t}%,id.eq.${t}`).order('id').limit(20));
+      return ok(await sb.from('vocabulario').select('*').eq('curso', C).or(`lema.ilike.%${t}%,traduccion.ilike.%${t}%,id.eq.${t}`).order('id').limit(20));
     },
-    async laminas() { const r = await sb.from('laminas').select('*').order('id'); return r.error ? [] : r.data; },   // sin SQL 25 todavía: sin láminas
-    async guardarLamina(o) { ok(await sb.from('laminas').upsert(o, { onConflict: 'id' })); },
+    async laminas() { const r = await sb.from('laminas').select('*').eq('curso', C).order('id'); return r.error ? [] : r.data; },   // sin SQL 25 todavía: sin láminas
+    async guardarLamina(o) { ok(await sb.from('laminas').upsert({ ...o, curso: C }, { onConflict: 'curso,id' })); },
     async tablaCompleta(tabla) {                          // para descargar el contenido actual, en páginas de 1000
       const out = [];
-      for (let i = 0; ; i += 1000) { const r = ok(await sb.from(tabla).select('*').order('id').range(i, i + 999)); out.push(...r); if (r.length < 1000) break; }
+      for (let i = 0; ; i += 1000) { let q = sb.from(tabla).select('*'); if (CONT.has(tabla)) q = q.eq('curso', C); const r = ok(await q.order('id').range(i, i + 999)); out.push(...r); if (r.length < 1000) break; }
       return out;
     },
-    async subirMedio(file, path, cache) { ok(await sb.storage.from('materiales').upload(path, file, { upsert: true, contentType: file.type || undefined, ...(cache ? { cacheControl: cache } : {}) })); cacheUrl.delete('materiales/' + path); },
-    async alumnos() { return ok(await sb.from('perfiles').select('*').order('nombre')); },
+    async subirMedio(file, path, cache) { path = ruta(path); ok(await sb.storage.from('materiales').upload(path, file, { upsert: true, contentType: file.type || undefined, ...(cache ? { cacheControl: cache } : {}) })); cacheUrl.delete('materiales/' + path); },
+    async alumnos() {
+      const [ps, ms] = await Promise.all([sb.from('perfiles').select('*').order('nombre'), sb.from('matriculas').select('*')]);
+      const M = ok(ms); return ok(ps).map(p => conMatricula(p, M.filter(m => m.usuario === p.id)));
+    },
     async renombrar(id, nombre) { ok(await sb.from('perfiles').update({ nombre }).eq('id', id)); },
-    async actualizarPerfil(id, campos) { ok(await sb.from('perfiles').update(campos).eq('id', id)); },
-    async intentosDe(uid) { return ok(await sb.from('intentos').select('*').eq('alumno_id', uid).order('creado_en', { ascending: false })); },
-    async pendientes() { return ok(await sb.from('intentos').select('*').in('estado', ['pendiente_docente', 'pendiente_ia']).neq('ejercicio_id', 'EJ_UBICACION').order('creado_en')); },
+    async actualizarPerfil(id, campos) {                // plan y parte oral por Zoom van a la matrícula de este curso
+      const mat = Object.fromEntries(Object.entries(campos).filter(([k]) => MAT.includes(k)));
+      const per = Object.fromEntries(Object.entries(campos).filter(([k]) => !MAT.includes(k)));
+      if (Object.keys(mat).length) ok(await sb.from('matriculas').upsert({ usuario: id, curso: C, ...mat }, { onConflict: 'usuario,curso' }));
+      if (Object.keys(per).length) ok(await sb.from('perfiles').update(per).eq('id', id));
+    },
+    async intentosDe(uid) { return ok(await sb.from('intentos').select('*').eq('curso', C).eq('alumno_id', uid).order('creado_en', { ascending: false })); },
+    async pendientes() { return ok(await sb.from('intentos').select('*').eq('curso', C).in('estado', ['pendiente_docente', 'pendiente_ia']).neq('ejercicio_id', 'EJ_UBICACION').order('creado_en')); },
     async revisar(id, campos) { ok(await sb.from('intentos').update(campos).eq('id', id)); },
   };
 }
@@ -202,7 +248,8 @@ async function crearDemo() {
     async subirFotoExamen() {}, async fotosExamen() { return []; },
     async certificados() { return [{ codigo: 'RU-A1-DEMO42', nombre: 'Alumno de prueba', nivel: 'A1', emitido_en: '2026-11-17', notas: { lexico: 88, lectura: 80, audicion: 75, escritura: 70, oral: 82 } }]; },
     async verificar(c) { return c.trim().toUpperCase() === 'RU-A1-DEMO42' ? { nombre: 'Alumno de prueba', nivel: 'A1', emitido_en: '2026-11-17' } : null; },
-    async perfil() { return { id: 'demo', plan: new URLSearchParams(location.search).get('plan') || 'completo', nombre: 'Alumno de prueba', rol: new URLSearchParams(location.search).get('demo') === 'docente' ? 'docente' : 'alumno', orales_zoom: new URLSearchParams(location.search).has('zoom'), plan_nivel: new URLSearchParams(location.search).get('nivel') || 'A1' }; },
+    async inscribirme() {}, async resumenCursos() { return { matriculas: [{ usuario: 'a', curso: 'ru', plan: 'plataforma' }, { usuario: 'b', curso: 'ru', plan: 'prueba' }, { usuario: 'a', curso: 'en', plan: 'prueba' }], intentos: [{ curso: 'ru', alumno_id: 'a' }, { curso: 'ru', alumno_id: 'a' }], pendientes: [] }; },
+    async perfil() { return { id: 'demo', matriculado: true, matriculas: Object.keys(CURSOS).map(curso => ({ curso, plan: 'completo' })), plan: new URLSearchParams(location.search).get('plan') || 'completo', nombre: 'Alumno de prueba', rol: new URLSearchParams(location.search).get('demo') === 'docente' ? 'docente' : 'alumno', orales_zoom: new URLSearchParams(location.search).has('zoom'), plan_nivel: new URLSearchParams(location.search).get('nivel') || 'A1' }; },
     async todosEscenarios() { return d.escenarios; },
     async ejerciciosLigeros() { return d.ejercicios; },
     async reglas() { return d.reglas || []; },
@@ -787,12 +834,26 @@ async function renderizar(ej) {
 }
 
 // ---------------------------------------------------------------- vistas
+// menú de cursos: la docente ve todos; el alumno, los activos (los que no tiene empiezan con la prueba gratis)
+function selectorCurso() {
+  const docente = perfil?.rol === 'docente';
+  const mios = new Set((perfil?.matriculas || []).map(m => m.curso));
+  const lista = Object.keys(CURSOS).filter(c => docente || CURSOS[c].activo || c === CURSO);
+  if (lista.length < 2) return '';
+  return `<select class="sel-curso" aria-label="Curso" title="Cambiar de curso">${lista.map(c => `<option value="${c}" ${c === CURSO ? 'selected' : ''}>${esc(CURSOS[c].nombreCurso)}${!CURSOS[c].activo ? ' (en preparación)' : sesion && !docente && !mios.has(c) ? ' · prueba gratis' : ''}</option>`).join('')}</select>`;
+}
+function activarSelectorCurso() {
+  const s = $nav.querySelector('.sel-curso'); if (!s) return;
+  const mios = new Set((perfil?.matriculas || []).map(m => m.curso));
+  s.onchange = () => { const c = s.value; if (!sesion || perfil?.rol === 'docente' || mios.has(c)) cambiarCurso(c); else location.href = enlaceCurso(c) + '#/'; };
+}
 function nav(activa) {
-  if (!sesion) { $nav.innerHTML = `<a href="#/planes">Planes</a><a href="#/entrar">Entrar</a><a class="btn-mini" href="#/registro">Prueba gratis</a>`; return; }
+  if (!sesion) { $nav.innerHTML = selectorCurso() + `<a href="#/planes">Planes</a><a href="#/entrar">Entrar</a><a class="btn-mini" href="#/registro">Prueba gratis</a>`; activarSelectorCurso(); return; }
   const links = [['#/', perfil?.rol === 'docente' ? 'Lecciones' : 'Inicio', 'inicio']];
   if (perfil?.rol === 'docente') links.push(['#/docente', 'Panel docente', 'docente']);
-  $nav.innerHTML = links.map(([u, t, k]) => `<a href="${u}" class="${k === activa ? 'activo' : ''}">${t}</a>`).join('') +
+  $nav.innerHTML = selectorCurso() + links.map(([u, t, k]) => `<a href="${u}" class="${k === activa ? 'activo' : ''}">${t}</a>`).join('') +
     `<a class="chip" href="#/cuenta" title="Mi cuenta">👤 ${esc(perfil?.nombre || sesion.user.email)}</a>` + (DEMO ? '<span class="chip pend">demo</span>' : '<a href="#/salir">Salir</a>');
+  activarSelectorCurso();
   if (perfil?.rol === 'docente') reportesNuevos().then(n => {     // aviso de reportes sin resolver (problemas de alumnos, videos caídos)
     const a = $nav.querySelector('a[href="#/docente"]');
     if (a && n && !a.querySelector('.insignia')) a.insertAdjacentHTML('beforeend', ` <span class="insignia" title="Reportes sin resolver">${n}</span>`);
@@ -831,7 +892,7 @@ async function progreso() {
 
 async function cargarModelo(intentos, eventos, oralesZoom = false) {
   const [escenarios, ejercicios, tipos, temas, reglas, voc, formas] = await Promise.all([api.todosEscenarios(), api.ejerciciosLigeros(), api.tipos(), api.temas(),
-    reglasCache || api.reglas(), vocabCache || api.vocabUso(), formasCache || fetch('formas.json').then(r => r.ok ? r.json() : { f: {}, m: {} }).catch(() => ({ f: {}, m: {} }))]);
+    reglasCache || api.reglas(), vocabCache || api.vocabUso(), formasCache || fetch(CUR.formas || 'formas.json').then(r => r.ok ? r.json() : { f: {}, m: {} }).catch(() => ({ f: {}, m: {} }))]);
   reglasCache = reglas; vocabCache = voc; formasCache = formas; registrarAudios(ejercicios);
   const ia = perfil?.rol === 'docente' ? false : await iaActiva();
   const vocab = Object.fromEntries(voc.map(v => [v.id, v]));
@@ -920,13 +981,6 @@ async function vInicio() {
   if (perfil?.rol === 'docente') {                    // el docente no recibe tareas: ve las lecciones en vista previa
     const pan = panorama(m);
     $app.innerHTML = `<h1>Lecciones</h1><p class="sub">Vista previa de las lecciones, con sus ejercicios en el orden en que los recibiría un alumno que empieza de cero (el orden real se adapta a cada alumno). Los informes de alumnos están en «Panel docente».</p>`;
-    // cambiar de curso (otro idioma): cada curso es un sitio aparte, con su propia cuenta
-    const otros = (CONFIG.OTROS_CURSOS || []).filter(c => c && c.url);
-    if (otros.length) {
-      const sc = h(`<div class="campo" style="max-width:340px"><label>Curso</label><select><option selected>${esc(NOMBRE_CURSO)}</option>${otros.map((c, i) => `<option value="${i}">${esc(c.nombre || c.url)}</option>`).join('')}</select></div>`);
-      sc.querySelector('select').onchange = ev => { const c = otros[ev.target.value]; if (c) location.href = c.url; };
-      $app.querySelector('h1').after(sc);
-    }
     // pestañas por nivel
     const NIV = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
     const porNivel = new Map();
@@ -1151,6 +1205,7 @@ async function vEscenario(id) {
   }
   // reglas: cada una aparece en la lista justo antes del primer ejercicio que la necesita (como la ve el alumno)
   const vistas = new Set();
+  const vistos = new Set();   // reglas «disparadas» ya mostradas en esta lista (cada una una sola vez)
   for (const s of m.esc) { if (s.id === id) break; for (const x of (pan.porLeccion.get(s.id)?.orden || [])) x.reqReglas.forEach(g => vistas.add(g)); }
   const todas = new Map((reglasCache || await api.reglas()).map(g => [g.id, g]));
   $app.append(h(`<h2>Ejercicios de la lección</h2>`));
@@ -1304,7 +1359,7 @@ document.addEventListener('click', async e => {
 // (correctas si no aparecen dentro de un error; las palabras objetivo del repaso escrito las evalúa la IA aparte)
 async function registrarProduccion(texto, errores, excluir = new Set(), dado = '') {
   try {
-    const formas = formasCache || await fetch('formas.json').then(r => r.json());
+    const formas = formasCache || await fetch(CUR.formas || 'formas.json').then(r => r.json());
     if (dado) palabrasEnTexto(formas, dado).forEach(id => excluir.add(id));
     const voc = vocabCache ? new Set(vocabCache.map(v => v.id)) : null;
     const mal = new Set(palabrasEnTexto(formas, (errores || []).map(e => e.original).join(' ')));
@@ -1343,7 +1398,7 @@ async function vUbicacion() {
   const pan = panorama(m);
   // Banco propio de la prueba (ubicacion.json): grupos de lecciones en orden del curso, preguntas de opción múltiple
   // con instrucción clara. Solo cuentan los grupos cuyas lecciones tiene el plan del alumno.
-  const banco = await fetch('ubicacion.json').then(r => r.json());
+  const banco = await fetch(CUR.ubicacion || 'ubicacion.json').then(r => r.ok ? r.json() : { grupos: [] }).catch(() => ({ grupos: [] }));
   const orden = new Map(m.esc.map((s0, i) => [s0.id, i]));
   const grupos = banco.grupos.map(g => ({ ...g, lecciones: g.lecciones.filter(id => orden.has(id)), preguntas: barajar(g.preguntas) }))
     .filter(g => g.lecciones.length && g.preguntas.length).sort((x, y) => orden.get(x.lecciones[0]) - orden.get(y.lecciones[0]));
@@ -1645,20 +1700,38 @@ async function vDocente(tab = 'alumnos') {
 }
 
 async function tAlumnos(el) {
-  const [ps] = await Promise.all([api.alumnos()]);
+  const [ps, res] = await Promise.all([api.alumnos(), api.resumenCursos().catch(() => null)]);
   const al = ps.filter(p => p.rol === 'alumno');
-  el.append(h(`<p class="sub">Los alumnos se registran solos desde la página pública (empiezan con la prueba gratis). También puedes crearlos en Supabase → Authentication → Users → Add user. Cambia su plan en su ficha.</p>`));
-  if (!al.length) { el.append(h(`<div class="tarjeta">Aún no hay alumnos.</div>`)); return; }
+  const nomPlan = { prueba: 'prueba gratis', plataforma: 'Esencial', pro: 'Pro', nivel: 'un nivel', gratuito: 'acceso gratuito', completo: 'acceso completo', zoom_grupal: 'Zoom grupal', zoom_individual: 'Zoom individual' };
+  // resumen de todos los cursos en un solo cuadro
+  if (res) {
+    const filas = Object.keys(CURSOS).map(c => {
+      const ms = res.matriculas.filter(m => m.curso === c), it = res.intentos.filter(i => i.curso === c);
+      const planes = Object.entries(ms.reduce((o, m) => (o[m.plan] = (o[m.plan] || 0) + 1, o), {})).map(([k, n]) => `${nomPlan[k] || k}: ${n}`).join(' · ');
+      return `<tr><td><b>${esc(CURSOS[c].nombreCurso)}</b>${CURSOS[c].activo ? '' : ' <span class="chip-curso">en preparación</span>'}${c === CURSO ? ' <span class="chip-curso">abierto</span>' : ''}</td><td>${ms.length}${planes ? `<br><small class="sub">${esc(planes)}</small>` : ''}</td><td>${new Set(it.map(i => i.alumno_id)).size}</td><td>${it.length}</td><td>${res.pendientes.filter(x => x.curso === c).length}</td></tr>`;
+    }).join('');
+    el.append(h(`<div class="tarjeta"><h2 style="margin-top:0">Todos los cursos</h2><table class="tabla"><tr><th>Curso</th><th>Alumnos inscritos</th><th>Activos (7 días)</th><th>Ejercicios hechos (7 días)</th><th>Por revisar</th></tr>${filas}</table>
+      <p class="sub">El detalle de cada alumno (progreso, errores, plan) es del curso abierto. Para ver otro curso, cámbialo en el menú de arriba.</p></div>`));
+  }
+  el.append(h(`<h2>Alumnos de ${esc(NOMBRE_CURSO)}</h2><p class="sub">Los alumnos se registran solos desde la página pública (empiezan con la prueba gratis del curso desde el que se registran) y pueden inscribirse en otros cursos con la misma cuenta. También puedes crearlos en Supabase → Authentication → Users → Add user. Cambia su plan en su ficha.</p>`));
+  const delCurso = al.filter(p => p.matriculado), otros = al.filter(p => !p.matriculado);
+  if (!delCurso.length) el.append(h(`<div class="tarjeta">Aún no hay alumnos en este curso.</div>`));
   const lista = h(`<div class="lista"></div>`);
   el.append(lista);
-  for (const p of al) {
-    const f = h(`<a class="fila" href="#/docente/alumno-${p.id}"><div class="txt"><b>${esc(p.nombre || '(sin nombre)')}</b><small>calculando…</small></div></a>`);
+  const chips = p => (p.matriculas || []).map(m => `<span class="chip-curso">${esc((CURSOS[m.curso]?.idioma?.nombre || m.curso))}: ${esc(nomPlan[m.plan] || m.plan)}</span>`).join('');
+  for (const p of delCurso) {
+    const f = h(`<a class="fila" href="#/docente/alumno-${p.id}"><div class="txt"><b>${esc(p.nombre || '(sin nombre)')}</b> ${chips(p)}<small>calculando…</small></div></a>`);
     lista.append(f);
     Promise.all([api.intentosDe(p.id), api.eventosDe(p.id)]).then(async ([ints, evs]) => {
       const { m } = await cargarModelo(ints, evs, !!p.orales_zoom);
       const zoom = [...m.zoomPend].filter(id => !m.zoomOk.has(id)).length;
       f.querySelector('small').textContent = textoProyeccion(proyeccion(m), { alumno: false }) + (p.orales_zoom ? ` · ${zoom} ${zoom === 1 ? 'ejercicio oral' : 'ejercicios orales'} para Zoom` : '');
     }).catch(() => { f.querySelector('small').textContent = ''; });
+  }
+  if (otros.length) {
+    const d = h(`<details class="tarjeta"><summary>Alumnos de otros cursos (${otros.length})</summary><p class="sub">No están inscritos en ${esc(NOMBRE_CURSO)}. Para darles acceso, abre su ficha y guarda un plan: quedan inscritos en este curso.</p><div class="lista"></div></details>`);
+    for (const p of otros) d.querySelector('.lista').append(h(`<a class="fila" href="#/docente/alumno-${p.id}"><div class="txt"><b>${esc(p.nombre || '(sin nombre)')}</b> ${chips(p)}</div></a>`));
+    el.append(d);
   }
 }
 
@@ -1672,6 +1745,7 @@ async function tAlumno(el, uid) {
   const nom = h(`<div class="campo"><label>Nombre visible</label><div style="display:flex;gap:8px"><input type="text" value="${esc(p.nombre || '')}"><button class="btn sec" type="button">Guardar</button></div></div>`);
   nom.querySelector('button').onclick = async () => { await api.renombrar(uid, nom.querySelector('input').value.trim()); nom.querySelector('button').textContent = 'Guardado ✓'; };
   el.append(nom);
+  el.append(h(`<p class="sub">Cursos: ${(p.matriculas || []).map(m => `<b>${esc(CURSOS[m.curso]?.nombreCurso || m.curso)}</b> (${esc(m.plan)})`).join(' · ') || '—'}. ${p.matriculado ? `Lo que sigue es de ${esc(NOMBRE_CURSO)}.` : `<b>No está inscrito en ${esc(NOMBRE_CURSO)}</b>: al guardar un plan aquí queda inscrito.`}</p>`));
   const zt = h(`<label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px"><input type="checkbox" ${p.orales_zoom ? 'checked' : ''}> Parte oral por Zoom: los ejercicios orales no se le muestran y van a la lista de la clase</label>`);
   zt.querySelector('input').onchange = async e => { await api.actualizarPerfil(uid, { orales_zoom: e.target.checked }); location.reload(); };
   el.append(zt);
@@ -1832,7 +1906,7 @@ function bloqueClase(uid, m) {
     paso.append(acc);
   }
   async function vistaPrevia(texto, r) {
-    const formas = formasCache || await fetch('formas.json').then(x => x.json());
+    const formas = formasCache || await fetch(CUR.formas || 'formas.json').then(x => x.json());
     const voc = vocabCache ? Object.fromEntries(vocabCache.map(v => [v.id, v])) : {};
     // con error = solo las palabras del fragmento que cambian en la corrección (no todo el fragmento)
     const tok = x => conEquiv(String(x || '').toLowerCase()).match(new RegExp(`[${IDIOMA.letras}-]+`, 'g')) || [];
@@ -2319,7 +2393,9 @@ function seccionPlanes() {
 }
 function vPublico() {
   nav();
-  $app.innerHTML = `<section class="heroe"><h1>${esc(IDIOMA.heroe)}</h1>
+  const activos = Object.keys(CURSOS).filter(c => CURSOS[c].activo);
+  const chips = activos.length > 1 ? `<div class="cursos-publico">${activos.map(c => `<a class="${c === CURSO ? 'activo' : ''}" href="${esc(enlaceCurso(c))}#/">${esc(CURSOS[c].nombreCurso)}</a>`).join('')}</div>` : '';
+  $app.innerHTML = `${chips}<section class="heroe"><h1>${esc(IDIOMA.heroe)}</h1>
     <p class="grande">${esc(IDIOMA.publico)}: lecciones cortas que se ordenan solas según lo que ya sabes, repaso inteligente de palabras y corrección inmediata de lo que escribes.</p>
     <div class="acciones"><a class="btn" href="#/registro">Prueba gratis la primera lección</a><a class="btn sec" href="#/entrar">Ya tengo cuenta</a></div></section>
     <section class="ventajas">
@@ -2524,7 +2600,7 @@ async function tReportes(el) {
   const nombre = id => ps.find(p => p.id === id)?.nombre || (id || '').slice(0, 8);
   if (!rs.length) { el.append(h(`<div class="tarjeta">No hay reportes. 🎉</div>`)); return; }
   for (const r of rs) {
-    const c = h(`<div class="tarjeta ${r.estado === 'resuelto' ? 'hecho' : ''}"><div class="etq">${esc(nombre(r.usuario))} · ${new Date(r.creado_en).toLocaleString()} · ${esc(r.pagina || '')} · ${r.estado === 'resuelto' ? '✓ resuelto' : '🆕 nuevo'}</div>
+    const c = h(`<div class="tarjeta ${r.estado === 'resuelto' ? 'hecho' : ''}"><div class="etq">${r.curso && CURSOS[r.curso] ? esc(CURSOS[r.curso].nombreCurso) + ' · ' : ''}${esc(nombre(r.usuario))} · ${new Date(r.creado_en).toLocaleString()} · ${esc(r.pagina || '')} · ${r.estado === 'resuelto' ? '✓ resuelto' : '🆕 nuevo'}</div>
       <p style="white-space:pre-wrap">${esc(r.texto)}</p><p class="sub">${esc(r.navegador || '')}</p>${r.estado === 'resuelto' ? '' : '<div class="acciones"><button class="btn sec" type="button">Marcar resuelto</button></div>'}</div>`);
     const b = c.querySelector('button'); if (b) b.onclick = async () => { await api.resolverReporte(r.id); c.classList.add('hecho'); b.remove(); cacheReportes = null; };
     el.append(c);
@@ -2841,13 +2917,13 @@ async function vCertificado(codigo) {
   const url = `${location.origin}${location.pathname}#/verificar/${c.codigo}`;
   const n = c.notas || {};
   $app.innerHTML = `<div class="migas no-imprimir"><a href="#/">← Inicio</a> · <a href="javascript:print()">Imprimir o guardar como PDF</a></div>
-    <div class="certificado"><div class="sello">🎓</div><p class="cert-escuela">${esc(NOMBRE_CURSO)}</p><h1>Certificado de nivel ${esc(c.nivel)}</h1>
+    <div class="certificado"><div class="sello">🎓</div><p class="cert-escuela">${esc(CURSOS[c.curso]?.nombreCurso || NOMBRE_CURSO)}</p><h1>Certificado de nivel ${esc(c.nivel)}</h1>
     <p>Se certifica que</p><p class="cert-nombre">${esc(c.nombre)}</p>
-    <p>aprobó el examen de suficiencia de lengua ${IDIOMA.adjetivoF} de nivel <b>${esc(c.nivel)}</b> (Marco Común Europeo de Referencia), con al menos ${NOTA_MINIMA} % en cada parte:</p>
+    <p>aprobó el examen de suficiencia de lengua ${esc(CURSOS[c.curso]?.idioma?.adjetivoF || IDIOMA.adjetivoF)} de nivel <b>${esc(c.nivel)}</b> (Marco Común Europeo de Referencia), con al menos ${NOTA_MINIMA} % en cada parte:</p>
     <p class="cert-notas">${PARTES.map(([k, t]) => `${t}: <b>${n[k] ?? '—'} %</b>`).join(' · ')}</p>
     <p>Emitido el ${new Date(c.emitido_en + 'T12:00:00').toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
     <p class="sub">Código de verificación: <b>${esc(c.codigo)}</b> · ${esc(url)}</p>
-    <p class="sub">Este certificado acredita el nivel demostrado en el examen de la plataforma. No equivale al examen oficial${IDIOMA.examenOficial ? ' ' + esc(IDIOMA.examenOficial) : ''}: su aceptación para un trámite depende de la entidad que lo reciba.</p></div>`;
+    <p class="sub">Este certificado acredita el nivel demostrado en el examen de la plataforma. No equivale al examen oficial${(CURSOS[c.curso]?.idioma || IDIOMA).examenOficial ? ' ' + esc((CURSOS[c.curso]?.idioma || IDIOMA).examenOficial) : ''}: su aceptación para un trámite depende de la entidad que lo reciba.</p></div>`;
 }
 
 async function vVerificar(codigo = '') {
@@ -2858,7 +2934,7 @@ async function vVerificar(codigo = '') {
     const res = $app.querySelector('.res'); res.textContent = '…';
     try {
       const r = await api.verificar($app.querySelector('input').value);
-      res.innerHTML = r ? `<div class="resultado ok">✓ Válido: <b>${esc(r.nombre)}</b> · nivel ${esc(r.nivel)} · emitido el ${esc(r.emitido_en)}</div><p class="sub">El certificado acredita el nivel demostrado en el examen de la plataforma. No equivale al examen oficial${IDIOMA.examenOficial ? ' ' + esc(IDIOMA.examenOficial) : ''}; cada entidad decide si lo acepta.</p>` : `<div class="resultado mal">No existe un certificado con ese código.</div>`;
+      res.innerHTML = r ? `<div class="resultado ok">✓ Válido: <b>${esc(r.nombre)}</b> · ${esc(r.curso || '')} · nivel ${esc(r.nivel)} · emitido el ${esc(r.emitido_en)}</div><p class="sub">El certificado acredita el nivel demostrado en el examen de la plataforma. No equivale a un examen oficial; cada entidad decide si lo acepta.</p>` : `<div class="resultado mal">No existe un certificado con ese código.</div>`;
     } catch (e) { res.innerHTML = `<div class="resultado mal">No se pudo verificar ahora.</div>`; }
   };
   $app.querySelector('button').onclick = ir; if (codigo) ir();
@@ -2897,9 +2973,19 @@ async function router() {
 }
 async function iniciar() {
   sesion = await api.sesion();
+  if (!sesion && !CUR.activo) { const otro = Object.keys(CURSOS).find(c => CURSOS[c].activo); if (otro) return cambiarCurso(otro); }   // curso en preparación: no se muestra al público
   if (sesion) {
     try { perfil = await api.perfil(sesion.user.id); }
     catch { perfil = { rol: 'alumno', nombre: '' }; }
+    // alumno sin matrícula en este curso: si lo eligió (enlace del curso) o no tiene ningún curso, empieza la prueba gratis;
+    // si ya estudia otro curso y llegó aquí sin elegirlo, vuelve a su curso. Los cursos en preparación solo los ve la docente.
+    if (perfil?.rol !== 'docente' && perfil.matriculas && !perfil.matriculado) {
+      const suyos = perfil.matriculas.map(m => m.curso).filter(c => CURSOS[c]?.activo);
+      if (CUR.activo && (CURSO_PEDIDO === CURSO || !suyos.length)) {
+        try { await api.inscribirme(); perfil = await api.perfil(sesion.user.id); } catch { /* sin SQL 26: sigue como antes */ }
+      } else if (suyos.length) return cambiarCurso(suyos[0]);
+    }
+    if (perfil?.rol !== 'docente' && !CUR.activo) { const otro = (perfil.matriculas || []).map(m => m.curso).find(c => CURSOS[c]?.activo) || Object.keys(CURSOS).find(c => CURSOS[c].activo); if (otro) return cambiarCurso(otro); }
     if (perfil?.rol !== 'docente') {
       try { const a = await api.misAceptaciones(); perfil.faltaTerminos = !a.some(x => x.documento === 'cuenta' && x.version === TERMINOS_CUENTA); }
       catch { /* tabla aún no creada (SQL 20): no se bloquea */ }
