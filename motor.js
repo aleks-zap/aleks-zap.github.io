@@ -621,9 +621,10 @@ export function proyeccion(m) {
   let dias = 0;
   for (const [ids, meta, logradas] of partes) {
     if (logradas >= meta) continue;
-    const ahora = ids.filter(id => visto.has(id)).length, antes = ids.filter(id => (visto.get(id) ?? Infinity) <= desde).length;
+    // si la ventana empieza en la primera actividad del alumno, todo lo visto cuenta como avance (antes era 0 y quedaba «sin avance»)
+    const ahora = ids.filter(id => visto.has(id)).length, antes = desde > inicio ? ids.filter(id => (visto.get(id) ?? Infinity) < desde).length : 0;
     const falta = Math.max(0, meta - ahora), r = (ahora - antes) / ventana;
-    if (falta && r <= 0) { dias = Infinity; break; }
+    if (falta && r <= 0) { if (!ahora) continue; dias = Infinity; break; }   // aún no empezó esta parte (p. ej. gramática durante el alfabeto): se estima con las demás
     dias = Math.max(dias, (falta ? falta / r : 0) + CONSOLIDACION_DIAS);
   }
   dias = Number.isFinite(dias) ? Math.max(1, Math.ceil(dias)) : null;

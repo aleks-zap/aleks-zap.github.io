@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-03b';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-05b';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -73,6 +73,9 @@ async function crearSupabase() {
   const CONT = new Set(['gramatica', 'pronunciacion', 'vocabulario', 'escenarios', 'materiales', 'ejercicios', 'laminas']);   // contenido propio de cada curso
   const ruta = p => MEDIOS + p;                          // archivos del curso en Storage → materiales
   const MAT = ['plan', 'plan_nivel', 'plan_hasta', 'orales_zoom'];   // datos de la matrícula (por curso), no del perfil
+  // Supabase entrega como máximo 1000 filas por consulta: todo lo que puede pasar de eso se lee en páginas
+  // (sin esto, con más de 1000 ejercicios faltaban los más nuevos —EJ1134 en adelante— y la lección se daba por terminada)
+  const todo = async (hacer, orden = 'id') => { const out = []; for (let i = 0; ; i += 1000) { const r = ok(await hacer().order(orden).range(i, i + 999)); out.push(...r); if (r.length < 1000) break; } return out; };
   const conMatricula = (p, ms) => { const m = (ms || []).find(x => x.curso === C); return { ...p, matriculas: ms || [], matriculado: !!m,
     plan: m?.plan ?? null, plan_nivel: m?.plan_nivel ?? null, plan_hasta: m?.plan_hasta ?? null, orales_zoom: !!m?.orales_zoom }; };
   return {
@@ -97,7 +100,7 @@ async function crearSupabase() {
     async ajustes() { return ok(await sb.from('ajustes').select('*')); },
     async espacio() { return ok(await sb.rpc('espacio_usado')); },
     async guardarAjuste(clave, valor) { ok(await sb.from('ajustes').upsert({ clave, valor })); },
-    async usoIA() { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return ok(await sb.from('uso_ia').select('costo_usd,modelo,tarea').gte('creado_en', d.toISOString())); },
+    async usoIA() { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return todo(() => sb.from('uso_ia').select('costo_usd,modelo,tarea,creado_en').gte('creado_en', d.toISOString()), 'creado_en'); },
     async generarRepaso(datos) { const r = await sb.functions.invoke('corregir', { body: { accion: 'generar', curso: C, ...datos } }); if (r.error) throw r.error; if (!r.data?.items) throw new Error(r.data?.omitido || r.data?.error || 'sin tarea'); return r.data; },
     async evaluarPronunciacion(audio, texto) { const r = await sb.functions.invoke('pronunciacion', { body: { audio, texto, curso: C } }); if (r.error) throw r.error; return r.data; },
     async corregirIA(intento_id) { const r = await sb.functions.invoke('corregir', { body: { intento_id } }); if (r.error) throw r.error; return r.data; },
@@ -138,12 +141,12 @@ async function crearSupabase() {
     async inscribirme() { ok(await sb.rpc('inscribirme', { p_curso: C })); },
     async resumenCursos() {                                  // panel docente: todos los cursos juntos
       const desde = new Date(Date.now() - 7 * 864e5).toISOString();
-      const [ms, it, pend] = await Promise.all([sb.from('matriculas').select('usuario,curso,plan'), sb.from('intentos').select('curso,alumno_id').gte('creado_en', desde).limit(10000),
+      const [ms, it, pend] = await Promise.all([sb.from('matriculas').select('usuario,curso,plan'), todo(() => sb.from('intentos').select('id,curso,alumno_id').gte('creado_en', desde)).then(data => ({ data })),
         sb.from('intentos').select('curso').in('estado', ['pendiente_docente', 'pendiente_ia']).neq('ejercicio_id', 'EJ_UBICACION').limit(5000)]);
       return { matriculas: ok(ms), intentos: ok(it), pendientes: ok(pend) };
     },
     async todosEscenarios() { return ok(await sb.from('escenarios').select('*').eq('curso', C).order('orden')); },
-    async ejerciciosLigeros() { return ok(await sb.from('ejercicios').select('*').eq('curso', C).order('id')); },
+    async ejerciciosLigeros() { return todo(() => sb.from('ejercicios').select('*').eq('curso', C)); },
     async vocabUso() {                                   // palabras del curso (activas y pasivas), en páginas de 1000
       const out = [];
       for (let i = 0; ; i += 1000) {
@@ -153,26 +156,26 @@ async function crearSupabase() {
       return out;
     },
     async reglas() {
-      const [g, p] = await Promise.all([sb.from('gramatica').select('id,nombre,nivel,descripcion,ejemplo,prerrequisitos,explicacion').eq('curso', C), sb.from('pronunciacion').select('*').eq('curso', C)]);
-      return [...ok(g), ...ok(p)];
+      const [g, p] = await Promise.all([todo(() => sb.from('gramatica').select('id,nombre,nivel,descripcion,ejemplo,prerrequisitos,explicacion').eq('curso', C)), todo(() => sb.from('pronunciacion').select('*').eq('curso', C))]);
+      return [...g, ...p];
     },
     async vocabulario(lista) { return lista.length ? ok(await sb.from('vocabulario').select('*').eq('curso', C).in('id', lista)) : []; },
-    async misEventos() { return ok(await sb.from('eventos').select('tipo,ref,creado_en').eq('curso', C).eq('alumno_id', sesion.user.id)); },
+    async misEventos() { return todo(() => sb.from('eventos').select('id,tipo,ref,creado_en').eq('curso', C).eq('alumno_id', sesion.user.id)); },
     async reiniciarAlumno(uid) { ok(await sb.from('eventos').delete().eq('curso', C).eq('alumno_id', uid)); ok(await sb.from('intentos').delete().eq('curso', C).eq('alumno_id', uid)); },
-    async eventosDe(uid) { return ok(await sb.from('eventos').select('tipo,ref,creado_en').eq('curso', C).eq('alumno_id', uid)); },
+    async eventosDe(uid) { return todo(() => sb.from('eventos').select('id,tipo,ref,creado_en').eq('curso', C).eq('alumno_id', uid)); },
     async registrar(tipo, refs) { ok(await sb.from('eventos').insert(refs.map(ref => ({ tipo, ref, curso: C })))); },
     async registrarPara(alumno_id, tipo, refs, creado_en) { ok(await sb.from('eventos').insert(refs.map(ref => ({ alumno_id, tipo, ref, curso: C, ...(creado_en ? { creado_en } : {}) })))); },
     async tipos() { return ok(await sb.from('tipos_ejercicio').select('id,nombre,habilidades_principales')); },
     async temas() { return ok(await sb.from('temas').select('*')); },
-    async gramaticaTodas() { return ok(await sb.from('gramatica').select('id,nombre').eq('curso', C)); },
+    async gramaticaTodas() { return todo(() => sb.from('gramatica').select('id,nombre').eq('curso', C)); },
     async escenario(id) { return ok(await sb.from('escenarios').select('*').eq('curso', C).eq('id', id).single()); },
     async ejerciciosEsc(id) { return ok(await sb.from('ejercicios').select('*').eq('curso', C).eq('escenario', id).order('id')); },
     async ejercicio(id) { return ok(await sb.from('ejercicios').select('*').eq('curso', C).eq('id', id).single()); },
-    async conteoEjercicios() { return ok(await sb.from('ejercicios').select('id,escenario').eq('curso', C)); },
+    async conteoEjercicios() { return todo(() => sb.from('ejercicios').select('id,escenario').eq('curso', C)); },
     async materiales(lista) { return lista.length ? ok(await sb.from('materiales').select('*').eq('curso', C).in('id', lista)) : []; },
     async materialesEsc(id) { return ok(await sb.from('materiales').select('*').eq('curso', C).ilike('escenarios', `%${id}%`).order('id')); },
     async gramatica(lista) { return lista.length ? ok(await sb.from('gramatica').select('id,nombre,descripcion,ejemplo').eq('curso', C).in('id', lista)) : []; },
-    async misIntentos() { return ok(await sb.from('intentos').select('id,ejercicio_id,correcto,puntaje,estado,feedback,respuesta,creado_en').eq('curso', C).eq('alumno_id', sesion.user.id)); },
+    async misIntentos() { return todo(() => sb.from('intentos').select('id,ejercicio_id,correcto,puntaje,estado,feedback,respuesta,creado_en').eq('curso', C).eq('alumno_id', sesion.user.id)); },
     async guardarIntento(o) { return ok(await sb.from('intentos').insert({ ...o, curso: C }).select().single()); },
     async subirGrabacion(blob) {
       const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
@@ -208,8 +211,8 @@ async function crearSupabase() {
     },
     async subirMedio(file, path, cache) { path = ruta(path); ok(await sb.storage.from('materiales').upload(path, file, { upsert: true, contentType: file.type || undefined, ...(cache ? { cacheControl: cache } : {}) })); cacheUrl.delete('materiales/' + path); },
     async alumnos() {
-      const [ps, ms] = await Promise.all([sb.from('perfiles').select('*').order('nombre'), sb.from('matriculas').select('*')]);
-      const M = ok(ms); return ok(ps).map(p => conMatricula(p, M.filter(m => m.usuario === p.id)));
+      const [ps, M] = await Promise.all([todo(() => sb.from('perfiles').select('*'), 'nombre'), todo(() => sb.from('matriculas').select('*'), 'usuario')]);
+      return ps.map(p => conMatricula(p, M.filter(m => m.usuario === p.id)));
     },
     async renombrar(id, nombre) { ok(await sb.from('perfiles').update({ nombre }).eq('id', id)); },
     async actualizarPerfil(id, campos) {                // plan y parte oral por Zoom van a la matrícula de este curso
@@ -218,8 +221,8 @@ async function crearSupabase() {
       if (Object.keys(mat).length) ok(await sb.from('matriculas').upsert({ usuario: id, curso: C, ...mat }, { onConflict: 'usuario,curso' }));
       if (Object.keys(per).length) ok(await sb.from('perfiles').update(per).eq('id', id));
     },
-    async intentosDe(uid) { return ok(await sb.from('intentos').select('*').eq('curso', C).eq('alumno_id', uid).order('creado_en', { ascending: false })); },
-    async pendientes() { return ok(await sb.from('intentos').select('*').eq('curso', C).in('estado', ['pendiente_docente', 'pendiente_ia']).neq('ejercicio_id', 'EJ_UBICACION').order('creado_en')); },
+    async intentosDe(uid) { return (await todo(() => sb.from('intentos').select('*').eq('curso', C).eq('alumno_id', uid))).sort((a, b) => new Date(b.creado_en) - new Date(a.creado_en)); },
+    async pendientes() { return (await todo(() => sb.from('intentos').select('*').eq('curso', C).in('estado', ['pendiente_docente', 'pendiente_ia']).neq('ejercicio_id', 'EJ_UBICACION'))).sort((a, b) => new Date(a.creado_en) - new Date(b.creado_en)); },
     async revisar(id, campos) { ok(await sb.from('intentos').update(campos).eq('id', id)); },
   };
 }
@@ -1221,6 +1224,16 @@ async function vEscenario(id) {
     lista.append(h(fila(x, i)));
     for (const rg of [...todas.values()].filter(g => !vistos.has(g.id) && ids(g.disparadores).includes(x.id))) {
       vistos.add(rg.id);
+      // como en la plataforma del alumno: antes de una regla «disparada» se presentan las reglas que pide y que aún no se vieron
+      const previas = [], visita = g => { for (const q of ids(todas.get(g)?.prerrequisitos)) if (/^[GP]\d/.test(q) && !vistas.has(q) && !previas.includes(q)) { visita(q); previas.push(q); } };
+      visita(rg.id);
+      for (const q of previas) {
+        vistas.add(q); const rq = todas.get(q) || { id: q, nombre: q };
+        const fq = h(`<div class="fila fila-regla"><div class="num">📘</div><div class="txt"><b>${esc(rq.nombre)}</b><small>Regla nueva · ${esc(rq.id)} · aparece aquí porque la pide ${esc(rg.id)}, que viene en seguida</small></div><button class="btn sec" type="button">Ver / editar</button></div>`);
+        fq.querySelector('button').onclick = () => editarRegla(rq, () => vEscenario(id));
+        lista.append(fq);
+      }
+      vistas.add(rg.id);
       const f = h(`<div class="fila fila-regla"><div class="num">📘</div><div class="txt"><b>${esc(rg.nombre)}</b><small>Regla nueva · ${esc(rg.id)} · después de este ejercicio (o del primero de su lista que haga el alumno)</small></div><button class="btn sec" type="button">Ver / editar</button></div>`);
       f.querySelector('button').onclick = () => editarRegla(rg, () => vEscenario(id));
       lista.append(f);
