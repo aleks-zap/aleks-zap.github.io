@@ -114,6 +114,11 @@ export function prepararModelo({ escenarios, ejercicios, tipos, intentos, evento
   reglasR.forEach(g => ubicados.add(g));
   const conocidos = new Set([...eventos.filter(v => v.tipo === 'intro').map(v => v.ref), ...ubicados]);
   for (const id of porEj.keys()) { const e = porId.get(id); if (e) { e.reqReglas.forEach(x => conocidos.add(x)); e.reqV.forEach(x => conocidos.add(x)); (e.ensena || []).forEach(x => conocidos.add(x)); } }
+  // la palabra que da nombre a una regla (p. ej. «Это + palabra») queda presentada con la tarjeta de la regla:
+  // no sale tarjeta de palabra aparte, y entra al repaso con los ejercicios que la piden
+  // (solo si el título empieza con esa palabra en su forma de diccionario: «Это + palabra» → это)
+  const nombraRegla = g => { const w = normW(regla[g]?.nombre).match(RE_PALABRA)?.[0]; return !w || !normW(regla[g].nombre).startsWith(w) ? [] : [].concat(formas.f?.[w] || []).filter(id => normW(vocab[id]?.lema) === w); };
+  for (const g of [...conocidos]) if (/^G\d/.test(g)) nombraRegla(g).forEach(x => conocidos.add(x));
   // ejercicios saltados: los de las lecciones saltadas y, más adelante, los que solo practican reglas que el alumno ya usa
   // bien (sin palabras nuevas). Siguen disponibles para el repaso diario.
   const saltaR = e => !saltados.has(e.escenario) && e.reqG.length > 0 && e.reqG.every(g => reglasR.has(g)) && e.reqV.every(x => conocidos.has(x));
