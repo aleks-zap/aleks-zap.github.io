@@ -507,9 +507,13 @@ async function resolverImgs(el) {
 
 // ---------- Voz: lee palabras rusas con la voz del dispositivo (sin archivos de audio)
 const HAY_VOZ = 'speechSynthesis' in window;
+// Patrones de ritmo que acompañan a una palabra en las tarjetas («та-ТА», «ТА-та-та», «ta-TA», «tatá»):
+// se ven en pantalla, pero la voz no los lee; solo dice la palabra.
+const RE_RITMO = /(^|[^\p{L}])[тТtT][аАaAáÁ]\u0301?(?:[-‐–·\s]?[тТtT][аАaAáÁ]\u0301?)+(?=$|[^\p{L}])/gu;
+const sinRitmo = t => String(t || '').replace(RE_RITMO, '$1').replace(/\s+([,;:])/g, '$1').replace(/\(\s*\)|\[\s*\]/g, '').replace(/\s{2,}/g, ' ').replace(/^[\s,;:–—-]+|[\s,;:–—-]+$/g, '').trim();
 function hablar(texto) {
   if (!HAY_VOZ) return;
-  const u = new SpeechSynthesisUtterance(String(texto).replace(/́/g, ''));
+  const u = new SpeechSynthesisUtterance(sinRitmo(texto).replace(/́/g, ''));
   u.lang = IDIOMA.voz; u.rate = 0.85;
   const v = speechSynthesis.getVoices().find(x => x.lang.toLowerCase().startsWith(IDIOMA.codigo)); if (v) u.voice = v;
   speechSynthesis.cancel(); speechSynthesis.speak(u);
@@ -523,7 +527,7 @@ function leerDialogo(texto, rate = 0.9) {
   let turno = 0;
   for (const l of lineas) {
     const dialogo = /^[—–-]/.test(l) || RE_HABLANTE.test(l);
-    const u = new SpeechSynthesisUtterance(l.replace(/^[—–-]\s*/, '').replace(new RegExp(RE_HABLANTE.source + '\\s*'), ''));
+    const u = new SpeechSynthesisUtterance(sinRitmo(l.replace(/^[—–-]\s*/, '').replace(new RegExp(RE_HABLANTE.source + '\\s*'), '')));
     u.lang = IDIOMA.voz; u.rate = rate;
     if (voces.length) u.voice = voces[(dialogo ? turno : 0) % voces.length];
     if (dialogo && voces.length < 2) u.pitch = turno % 2 ? 0.75 : 1.15;
@@ -533,7 +537,7 @@ function leerDialogo(texto, rate = 0.9) {
 }
 // Palabras con audio grabado (campo «audio» de una tarjeta, p. ej. "M508"): se usa el archivo en vez de la voz del dispositivo
 const audiosPalabra = new Map();
-const claveVoz = t => conEquiv(String(t || '').toLowerCase().replace(/\u0301/g, '')).trim();
+const claveVoz = t => conEquiv(sinRitmo(t).toLowerCase().replace(/\u0301/g, '')).trim();
 function registrarAudios(ejercicios) {
   for (const e of ejercicios || []) {
     let c; try { c = typeof e.contenido === 'string' ? JSON.parse(e.contenido) : e.contenido; } catch { continue; }
@@ -562,7 +566,8 @@ function vozEjemplos(raiz) {
       d.append(l);
       const limpio = l.replace(/\[[^\]]*\]/g, '').replace(/\|/g, ',');
       // alfabeto propio: el texto en el idioma termina donde empieza el español; alfabeto latino: hasta « — », « = » o un paréntesis
-      const ru = (IDIOMA.alfabetoPropio ? limpio.split(/[A-Za-zÁÉÍÓÚáéíóúñÑ"]/)[0] : limpio.split(/\s[—=]\s|\(/)[0]).replace(/[\s,;:–—-]+$/, '').trim();
+      let ru = (IDIOMA.alfabetoPropio ? limpio.split(/[A-Za-zÁÉÍÓÚáéíóúñÑ"]/)[0] : limpio.split(/\s[—=]\s|\(/)[0]).replace(/[\s,;:–—-]+$/, '').trim();
+      ru = sinRitmo(ru);                                   // el patrón de ritmo se ve, pero no se lee
       if (IDIOMA.alfabetoPropio ? RE_IDIOMA.test(ru) : /\p{L}/u.test(ru)) d.append(' ', botonVoz(ru));
     });
   }
