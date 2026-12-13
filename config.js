@@ -106,4 +106,44 @@ export const CURSOS = {
       ejemploAcento: '',           // inglés no usa tilde de acento
     },
   },
+  fr: {
+    activo: false,
+    nombreCurso: 'Francés desde cero',
+    slug: 'frances',
+    carpetaMedios: 'fr/',
+    formas: 'fr/formas.json',
+    ubicacion: 'fr/ubicacion.json',
+    nivelesALaVenta: [],
+    idioma: {
+      codigo: 'fr',                // código ISO
+      voz: 'fr-FR',                // voz del dispositivo (francés de Francia)
+      transcripcion: 'fra',        // código de idioma para ElevenLabs (transcripción de clases)
+      nombre: 'francés',           // «escribe en francés», «nivel A1 de francés»
+      adjetivoF: 'francesa',       // «voz francesa»
+      nombreSistema: 'Francés',    // nombre del idioma en los menús de Android, iPhone y Mac
+      nombreNativo: 'Français',    // nombre del idioma en Windows
+      letras: "a-zàâæçéèêëîïôœùûüÿ'",  // letras del idioma con acentos; el apóstrofo une l'ami, j'ai
+      alfabetoPropio: false,       // mismo alfabeto que el español: sin lección de letras, sin teclado en pantalla
+      alfabeto: [],
+      teclado: null,
+      cursiva: false,
+      equivalencias: [],
+      saludo: 'Salut',             // «Salut, Ana !» en el inicio
+      bienvenidaNativa: 'Bienvenue',
+      felicitacion: 'Félicitations !',
+      vamos: 'Allons-y !',
+      pruebaVoz: 'Bonjour !',      // frase para probar la voz del dispositivo
+      sobreMi: 'Parle-moi de toi',
+      escribeAqui: 'Écris ici…',
+      examenOficial: 'DELF',       // examen oficial de referencia (el certificado de la plataforma no lo reemplaza)
+      leccionesPrueba: ['E01'],
+      leccionesInicio: ['E01'],
+      heroe: 'Aprende francés desde cero, a tu ritmo',
+      publico: 'Curso para hispanohablantes',
+      pruebaIncluye: 'Primera lección completa',
+      primerasLecciones: [],       // [título, qué aprende] de las primeras lecciones, para la página pública
+      finPrueba: '¡Ya dices tus primeras frases en francés!',
+      ejemploAcento: '',           // francés no marca el acento tónico
+    },
+  },
 };
