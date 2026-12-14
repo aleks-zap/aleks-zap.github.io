@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_KEY, PRECIOS, CURSOS } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, PRECIOS, CURSOS, SUSCRIPCION, MARCA } from './config.js';
 import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, resumenPalabras, proyeccion, textoProyeccion, seleccionActiva, sortearPreguntas, itemDeRef, ORALES, HABILIDADES, HABILIDAD, EJ_REPASO, EJ_UBICACION, palabrasEnTexto, fechaLocal, configurarIdioma } from './motor.js';
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-14a';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-14b';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -24,8 +24,13 @@ function cambiarCurso(c) {
   if (location.pathname + location.search === u) { location.hash = '#/'; location.reload(); } else location.href = u + '#/';
 }
 const enlaceCurso = c => `${location.pathname}?curso=${encodeURIComponent(CURSOS[c].slug || c)}`;
-document.title = NOMBRE_CURSO;
-{ const mk = document.querySelector('.marca'); if (mk) { const [a, ...b] = NOMBRE_CURSO.split(' '); mk.innerHTML = `${String(a).replace(/</g,'')} <span>${b.join(' ').replace(/</g,'')}</span>`; } }
+const MARCA_APP = MARCA || 'Rimana';
+// cabecera: «Rimana» y, dentro de un curso, el idioma al lado; la página pública muestra solo la marca
+function marca(sub = IDIOMA0.nombreSistema) {
+  const mk = document.querySelector('.marca'); if (mk) mk.innerHTML = `${String(MARCA_APP).replace(/</g,'')} <span>${String(sub || '').replace(/</g,'')}</span>`;
+  document.title = sub ? `${NOMBRE_CURSO} · ${MARCA_APP}` : MARCA_APP;
+}
+marca();
 // idioma que enseña esta copia: todo sale de config.js → IDIOMA (no hay valores de otro idioma por defecto)
 const OBLIGATORIOS_IDIOMA = ['codigo', 'voz', 'transcripcion', 'nombre', 'adjetivoF', 'nombreSistema', 'nombreNativo', 'letras', 'saludo', 'bienvenidaNativa', 'felicitacion', 'vamos',
   'pruebaVoz', 'sobreMi', 'escribeAqui', 'leccionesPrueba', 'leccionesInicio', 'heroe', 'publico', 'pruebaIncluye', 'finPrueba'];
@@ -856,7 +861,7 @@ function activarSelectorCurso() {
   s.onchange = () => { const c = s.value; if (!sesion || perfil?.rol === 'docente' || mios.has(c)) cambiarCurso(c); else location.href = enlaceCurso(c) + '#/'; };
 }
 function nav(activa) {
-  if (!sesion) { $nav.innerHTML = selectorCurso() + `<a href="#/planes">Planes</a><a href="#/entrar">Entrar</a><a class="btn-mini" href="#/registro">Prueba gratis</a>`; activarSelectorCurso(); return; }
+  if (!sesion) { $nav.innerHTML = `<a href="#/planes">Planes</a><a href="#/entrar">Entrar</a><a class="btn-mini" href="#/registro">Prueba gratis</a>`; activarSelectorCurso(); return; }
   const links = [['#/', perfil?.rol === 'docente' ? 'Lecciones' : 'Inicio', 'inicio']];
   if (perfil?.rol === 'docente') links.push(['#/docente', 'Panel docente', 'docente']);
   $nav.innerHTML = selectorCurso() + links.map(([u, t, k]) => `<a href="${u}" class="${k === activa ? 'activo' : ''}">${t}</a>`).join('') +
@@ -1047,6 +1052,7 @@ async function vInicio() {
   $app.innerHTML = `<h1>${esc(IDIOMA.saludo)}${perfil?.nombre ? ', ' + esc(perfil.nombre) : ''}!</h1>
     <p class="sub">${hoy ? `Hoy llevas ${hoy} ${hoy === 1 ? 'tarea' : 'tareas'}. ¡Sigue así!` : 'Tu plan avanza paso a paso según lo que ya sabes.'}</p>
     <div class="meta">${esc(textoProyeccion(proyeccion(m)))}</div>`;
+  { const ap = avisoPago(); if (ap) $app.querySelector('h1').after(ap); }
   const rc = racha(intentos, eventos);
   if (rc.n) $app.querySelector('.sub').after(h(`<div class="racha ${rc.hoy ? '' : 'pend'}">🔥 <b>${rc.n}</b> ${rc.n === 1 ? 'día seguido' : 'días seguidos'}${rc.hoy ? '' : ' · practica hoy (cualquier actividad cuenta) para mantener tu racha'}</div>`));
   if (enPrueba()) {
@@ -2373,58 +2379,75 @@ async function tContenido(el) {
 
 // ================================================================ página pública, registro y planes
 const NIVELES_TODOS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
-const COND = {
-  mensual: ['Todas las lecciones de todos los niveles disponibles', 'Repaso diario y corrección de escritura con IA', 'Se renueva cada mes; cancelas cuando quieras', 'Reembolso total dentro de los primeros 15 días'],
-  anual: ['Todas las lecciones de todos los niveles disponibles', 'Repaso diario y corrección de escritura con IA', 'Un solo pago al año; te avisamos 7 días antes de renovar', 'Reembolso total en 15 días; luego, proporcional a los meses no usados'],
-};
+const COND = ['Todas las lecciones de los niveles disponibles de cada idioma elegido', 'Repaso diario y corrección de escritura con IA',
+  'Sin renovación automática: cuando llega tu fecha de pago, pagas tú con el botón de pago',
+  `Si no pagas a tiempo, sigues con acceso ${SUSCRIPCION.diasGracia} días más; después se cierra hasta que pagues. Tu progreso se guarda`];
+const COND_PER = { mensual: 'Reembolso total dentro de los primeros 15 días', anual: 'Reembolso total en 15 días; luego, proporcional a los meses no usados' };
+const dinero = n => '$' + (Math.round(n * 100) / 100).toFixed(2).replace('.', ',').replace(/,00$/, '');
+const cursosActivos = () => Object.keys(CURSOS).filter(c => CURSOS[c].activo);
+const listaY = xs => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1];
+// precio de la suscripción para n idiomas: precio de un idioma × n, con el descuento según cuántos idiomas
+function precioSuscripcion(n, per) {
+  const ks = Object.keys(SUSCRIPCION.descuentoIdiomas || {}).map(Number).filter(k => k <= n).sort((x, y) => y - x);
+  const d = ks.length ? SUSCRIPCION.descuentoIdiomas[ks[0]] : 0;
+  const total = Math.round(SUSCRIPCION[per] * n * (1 - d) * 100) / 100;
+  const ahorro = 1 - total / (SUSCRIPCION.mensual * n * (per === 'anual' ? 12 : 1));
+  return { total, d, porMes: per === 'anual' ? total / 12 : total, ahorro: Math.round(ahorro * 100) };
+}
+// Planes: primero «¿uno o varios idiomas?», después los precios mensual y anual de lo elegido
 function seccionPlanes() {
-  const ops = NIVELES_TODOS.map(n => `<option value="${n}" ${NIVELES_A_LA_VENTA.includes(n) ? '' : 'disabled'}>${n}${NIVELES_A_LA_VENTA.includes(n) ? '' : ' (próximamente)'}</option>`).join('');
-  const el = h(`<div><div class="planes">
-    <div class="plan"><h3>Prueba gratis</h3><div class="precio">$0</div><div class="sub">Sin tarjeta</div>
-      <ul><li>${esc(IDIOMA.pruebaIncluye)}</li><li>Ejercicios con corrección inmediata</li><li>Repaso de palabras con voz ${IDIOMA.adjetivoF}</li></ul>
-      <a class="btn sec" href="#/registro">Empieza gratis</a></div>
-    <div class="plan dest"><div class="etq">Suscripción</div><h3>Esencial</h3>
-      <div class="campo"><select data-per aria-label="Periodo"><option value="mensual">Pago mensual</option><option value="anual">Pago anual</option></select></div>
-      <div class="precio" data-precio></div><div class="sub" data-nota></div><ul data-cond></ul>
-      <a class="btn" data-elegir>Elegir</a></div>
-    <div class="plan"><div class="etq">Compra única</div><h3>Un nivel</h3>
-      <div class="campo"><select data-niv aria-label="Nivel">${ops}</select></div>
-      <div class="precio">${esc(PRECIOS.nivel.precio)}<span>${esc(PRECIOS.nivel.periodo)}</span></div><div class="sub">Sin renovaciones</div>
-      <ul><li>Acceso para siempre a todas las lecciones del nivel elegido: lo terminas a tu ritmo</li><li>Repaso diario y corrección de escritura con IA</li><li>Si ya sabes algo de ${IDIOMA.nombre}: prueba de ubicación después del pago</li><li>Cubre solo ese nivel, aunque lo empieces desde la mitad</li></ul>
-      <a class="btn" data-nivel>Comprar nivel</a></div>
-    <div class="plan"><div class="etq">Muy pronto</div><h3>Pro</h3><div class="precio" style="font-size:1.4rem">Próximamente</div>
-      <ul><li>Todo lo de Esencial</li><li>Corrección de pronunciación con IA</li><li>Conversación con avatar</li><li>Examen y certificado de nivel</li></ul>
-      <span class="btn sec" aria-disabled="true" style="opacity:.6;cursor:default">Muy pronto</span></div></div>
-    <p class="sub"><b>¿Suscripción o un nivel?</b> Con la suscripción avanzas por todos los niveles mientras pagas. Con un nivel pagas una sola vez y lo terminas cuando quieras, sin pagos mensuales.</p></div>`);
-  const per = el.querySelector('[data-per]'), niv = el.querySelector('[data-niv]');
+  const activos = cursosActivos();
+  const el = h(`<div class="tarjeta planes-form"><h3 style="margin-top:0">¿Quieres aprender uno o varios idiomas?</h3>
+    <div class="acciones opciones-cant"><button class="btn sec" type="button" data-cant="1">Un idioma</button>${activos.length > 1 ? '<button class="btn sec" type="button" data-cant="n">Varios idiomas</button>' : ''}</div>
+    <div data-idiomas></div><div data-res></div></div>`);
+  const $id = el.querySelector('[data-idiomas]'), $res = el.querySelector('[data-res]');
+  let cant = null;
+  const elegidos = () => [...$id.querySelectorAll('input:checked')].map(x => x.value);
   const pintar = () => {
-    const p = PRECIOS[per.value];
-    el.querySelector('[data-precio]').innerHTML = `${esc(p.precio)}<span>${esc(p.periodo)}</span>`;
-    el.querySelector('[data-nota]').textContent = p.nota || 'Sin permanencia';
-    el.querySelector('[data-cond]').innerHTML = COND[per.value].map(x => `<li>${esc(x)}</li>`).join('');
-    el.querySelector('[data-elegir]').href = `#/pagar?plan=${per.value}`;
-    el.querySelector('[data-nivel]').href = `#/pagar?plan=nivel&nivel=${niv.value}`;
-    el.querySelector('[data-nivel]').textContent = `Comprar nivel ${niv.value}`;
+    const ids = elegidos();
+    if (!ids.length || (cant === 'n' && ids.length < 2)) { $res.innerHTML = cant === 'n' ? '<p class="sub">Marca al menos 2 idiomas.</p>' : ''; return; }
+    const n = ids.length, nombres = listaY(ids.map(c => CURSOS[c].idioma.nombre));
+    const tarjeta = per => { const p = precioSuscripcion(n, per);
+      const nota = per === 'anual' ? `equivale a ${dinero(p.porMes)} al mes${p.ahorro > 0 ? ` (ahorras ${p.ahorro} %)` : ''}` : n > 1 ? `${Math.round(p.d * 100)} % de descuento por ${n} idiomas` : 'Pagas mes a mes';
+      return `<div class="plan ${per === 'anual' ? 'dest' : ''}"><div class="etq">${per === 'anual' ? 'Pago anual' : 'Pago mensual'}</div><h3>${n > 1 ? `${n} idiomas` : esc(CURSOS[ids[0]].nombreCurso)}</h3>
+        <div class="precio">${dinero(p.total)}<span>${per === 'anual' ? ' / año' : ' / mes'}</span></div><div class="sub">${esc(nota)}</div>
+        <ul><li>${esc(COND_PER[per])}</li></ul><a class="btn" href="#/pagar?plan=${per}&idiomas=${ids.join(',')}">Elegir</a></div>`; };
+    $res.innerHTML = `<p><b>${esc(nombres[0].toUpperCase() + nombres.slice(1))}</b></p><div class="planes">${tarjeta('mensual')}${tarjeta('anual')}</div>
+      <ul class="cond">${COND.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
   };
-  per.onchange = niv.onchange = pintar; pintar();
+  el.querySelectorAll('[data-cant]').forEach(b => b.onclick = () => {
+    cant = b.dataset.cant;
+    el.querySelectorAll('[data-cant]').forEach(x => x.classList.toggle('sec', x !== b));
+    const tipo = cant === '1' ? 'radio' : 'checkbox';
+    $id.innerHTML = `<p class="sub">${cant === '1' ? '¿Cuál?' : 'Marca los idiomas que quieres aprender:'}</p><div class="elegir-idiomas">${activos.map(c => `<label><input type="${tipo}" name="idioma-plan" value="${c}" ${c === CURSO ? 'checked' : ''}> ${esc(CURSOS[c].idioma.nombreSistema)}</label>`).join('')}</div>`;
+    $id.querySelectorAll('input').forEach(x => x.onchange = pintar); pintar();
+  });
+  const conNivel = activos.filter(c => (CURSOS[c].nivelesALaVenta || []).length);
+  if (conNivel.length) el.append(h(`<p class="sub">¿Prefieres pagar una sola vez? ${conNivel.map(c => `<a href="${esc(enlaceCurso(c))}#/pagar?plan=nivel&nivel=${esc(CURSOS[c].nivelesALaVenta[0])}">Compra un nivel de ${esc(CURSOS[c].idioma.nombre)} (${esc(CURSOS[c].nivelesALaVenta.join(', '))})</a>`).join(' · ')} por ${esc(PRECIOS.nivel.precio)}, sin vencimiento.</p>`));
   return el;
 }
+// Página pública única de Rimana: los idiomas disponibles, cómo funciona y los planes
 function vPublico() {
-  nav();
-  const activos = Object.keys(CURSOS).filter(c => CURSOS[c].activo);
-  const chips = activos.length > 1 ? `<div class="cursos-publico">${activos.map(c => `<a class="${c === CURSO ? 'activo' : ''}" href="${esc(enlaceCurso(c))}#/">${esc(CURSOS[c].nombreCurso)}</a>`).join('')}</div>` : '';
-  $app.innerHTML = `${chips}<section class="heroe"><h1>${esc(IDIOMA.heroe)}</h1>
-    <p class="grande">${esc(IDIOMA.publico)}: lecciones cortas que se ordenan solas según lo que ya sabes, repaso inteligente de palabras y corrección inmediata de lo que escribes.</p>
-    <div class="acciones"><a class="btn" href="#/registro">Prueba gratis la primera lección</a><a class="btn sec" href="#/entrar">Ya tengo cuenta</a></div></section>
+  nav(); marca('');
+  const activos = cursosActivos(), nombres = listaY(activos.map(c => CURSOS[c].idioma.nombre));
+  $app.innerHTML = `<section class="heroe"><h1>Aprende ${esc(nombres)} a tu ritmo</h1>
+    <p class="grande">${esc(MARCA_APP)} es una plataforma de idiomas para hispanohablantes: lecciones cortas que se ordenan solas según lo que ya sabes, repaso inteligente de palabras y corrección inmediata de lo que escribes.</p>
+    <div class="acciones"><button class="btn" type="button" data-ir="idiomas">Elige tu idioma</button>${sesion ? '' : '<a class="btn sec" href="#/entrar">Ya tengo cuenta</a>'}</div></section>
+    <h2 id="idiomas">Idiomas disponibles</h2>
+    <div class="idiomas-publico">${activos.map(c => { const I = CURSOS[c].idioma;
+      return `<div class="idioma"><div class="nativo">${esc(I.nombreNativo)}</div><h3>${esc(CURSOS[c].nombreCurso)}</h3><p class="sub">${esc(I.publico)}. Prueba gratis: ${esc(I.pruebaIncluye.charAt(0).toLowerCase() + I.pruebaIncluye.slice(1))}.</p>
+        <a class="btn" href="${esc(enlaceCurso(c))}#/${sesion ? '' : 'registro'}">${sesion ? 'Ir al curso' : 'Prueba gratis'}</a></div>`; }).join('')}</div>
     <section class="ventajas">
       <div><b>🧭 Ruta personal</b><p>La plataforma decide la siguiente tarea según tu avance: nunca ves una palabra o regla que no te hayan enseñado.</p></div>
       <div><b>🔁 Repaso que no olvida</b><p>Cada día empiezas por lo que estás a punto de olvidar. Ves en cuántos días tendrás tu nivel.</p></div>
       <div><b>✍️ Escribir de verdad</b><p>Tus textos se corrigen al instante, y el repaso diario te pide usar en frases propias las palabras que estás a punto de olvidar.</p></div>
       <div><b>📜 Certificado</b><p>Con el plan Pro (muy pronto): al dominar un nivel rindes un examen de 5 partes y recibes un certificado verificable en línea.</p></div>
     </section>
-    <h2>Planes</h2><div id="secplanes"></div>
-    <p class="sub"><a href="#/verificar">Verificar un certificado</a></p>`;
+    <h2 id="planes">Planes</h2><div id="secplanes"></div>
+    <p class="sub"><a href="#/verificar">Verificar un certificado</a> · <a href="#/terminos">Términos y privacidad</a></p>`;
   $app.querySelector('#secplanes').append(seccionPlanes());
+  $app.querySelector('[data-ir]').onclick = () => document.getElementById('idiomas').scrollIntoView({ behavior: 'smooth' });
+  if (location.hash.startsWith('#/planes')) document.getElementById('planes').scrollIntoView();
 }
 // Página «Tu plan»: resumen del plan elegido (el pago en línea se conectará aquí)
 function vPagar() {
@@ -2432,8 +2455,12 @@ function vPagar() {
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   const plan = q.get('plan') || 'mensual', nivel = NIVELES_A_LA_VENTA.includes(q.get('nivel')) ? q.get('nivel') : NIVELES_A_LA_VENTA[0];
   const per = plan === 'anual' ? 'anual' : 'mensual';
-  const desc = plan === 'nivel' ? `Un nivel (${nivel}) · ${PRECIOS.nivel.precio} pago único` : `Esencial ${per} · ${PRECIOS[per].precio}${PRECIOS[per].periodo}`;
-  const aviso = plan === 'nivel' ? `<p class="sub">La compra de un nivel cubre solo las lecciones del nivel ${nivel}, sin vencimiento, mientras la plataforma esté en funcionamiento. Después del pago puedes hacer una prueba de ubicación: si ya dominas parte del nivel, empiezas desde ese punto y el precio es el mismo; si tu nivel es otro, puedes cambiar de nivel antes de empezar o pedir el reembolso dentro de 15 días.</p>` : '';
+  const ids = (q.get('idiomas') || CURSO).split(',').filter(c => CURSOS[c]?.activo);
+  const p = precioSuscripcion(ids.length || 1, per);
+  const desc = plan === 'nivel' ? `Un nivel (${nivel}) · ${PRECIOS.nivel.precio} pago único`
+    : `Suscripción ${per} · ${listaY(ids.map(c => CURSOS[c].idioma.nombre))} · ${dinero(p.total)}${per === 'anual' ? ' / año' : ' / mes'}`;
+  const aviso = plan === 'nivel' ? `<p class="sub">La compra de un nivel cubre solo las lecciones del nivel ${nivel}, sin vencimiento, mientras la plataforma esté en funcionamiento. Después del pago puedes hacer una prueba de ubicación: si ya dominas parte del nivel, empiezas desde ese punto y el precio es el mismo; si tu nivel es otro, puedes cambiar de nivel antes de empezar o pedir el reembolso dentro de 15 días.</p>`
+    : `<ul class="cond">${[...COND, COND_PER[per]].map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
   $app.innerHTML = `<div class="tarjeta"><h1>Tu plan</h1><p><b>${esc(desc)}</b></p>${aviso}
     <p>El pago en línea estará disponible muy pronto.</p>
     ${sesion ? '' : `<p>Mientras tanto, crea tu cuenta gratis y empieza con la primera lección: tu progreso se guarda.</p><div class="acciones"><a class="btn" href="#/registro">Crear cuenta</a><a class="btn sec" href="#/entrar">Ya tengo cuenta</a></div>`}
@@ -2497,10 +2524,21 @@ function vNuevaClave() {
 const LECCIONES_PRUEBA = IDIOMA.leccionesPrueba;
 const PLANES_UN_NIVEL = ['nivel', 'gratuito'];   // 'gratuito' = acceso gratuito que habilita la docente: solo las lecciones de plan_nivel, sin vencimiento
 const LECCIONES_INICIO = IDIOMA.leccionesInicio;
+// la suscripción no se renueva sola: después de la fecha de pago (plan_hasta) quedan SUSCRIPCION.diasGracia días de acceso
+function finGracia(hasta) { const d = new Date(hasta + 'T23:59:59'); d.setDate(d.getDate() + (SUSCRIPCION.diasGracia || 0)); return d; }
+function avisoPago() {
+  if (!perfil || perfil.rol === 'docente' || ['prueba', 'completo', 'nivel', 'gratuito'].includes(perfil.plan) || !perfil.plan_hasta) return null;
+  const hasta = new Date(perfil.plan_hasta + 'T23:59:59'), fin = finGracia(perfil.plan_hasta), ahora = new Date(), dias = Math.ceil((hasta - ahora) / 864e5);
+  const f = d => d.toLocaleDateString('es', { day: 'numeric', month: 'long' });
+  if (ahora > fin) return null;
+  if (ahora > hasta) return h(`<div class="tarjeta aviso-pago vencido"><b>Tu fecha de pago fue el ${f(hasta)}.</b> Sigues con acceso hasta el ${f(fin)}; si pagas antes, no pierdes nada.<div class="acciones"><a class="btn" href="#/planes">Pagar</a></div></div>`);
+  if (dias <= 5) return h(`<div class="tarjeta aviso-pago"><b>Tu fecha de pago es el ${f(hasta)}.</b> La suscripción no se renueva sola: paga con el botón cuando quieras antes de esa fecha.<div class="acciones"><a class="btn sec" href="#/planes">Pagar</a></div></div>`);
+  return null;
+}
 function enPrueba() {
   if (!perfil || perfil.rol === 'docente') return false;
   if (perfil.plan === 'prueba') return true;
-  if (!['completo', 'nivel', 'gratuito'].includes(perfil.plan) && perfil.plan_hasta && new Date(perfil.plan_hasta + 'T23:59:59') < new Date()) return true;   // plan vencido (un nivel comprado no vence)
+  if (!['completo', 'nivel', 'gratuito'].includes(perfil.plan) && perfil.plan_hasta && finGracia(perfil.plan_hasta) < new Date()) return true;   // plan vencido y pasado el periodo de gracia (un nivel comprado no vence)
   return false;
 }
 function tarjetaFinPrueba() {

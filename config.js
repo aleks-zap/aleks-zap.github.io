@@ -9,6 +9,13 @@ export const PRECIOS = {
   nivel: { precio: '$79', periodo: ' pago único' },
 };
 
+// Suscripción (página pública Rimana). Sin renovación automática: el alumno paga cada periodo con el botón de pago.
+//   mensual, anual:   precio por un idioma, en dólares
+//   descuentoIdiomas: descuento si elige varios idiomas, según cuántos (2 = 15 %, 3 o más = 25 %)
+//   diasGracia:       días de acceso después de la fecha de pago; si no paga, se cierra el acceso hasta que pague
+export const SUSCRIPCION = { mensual: 14.90, anual: 129, descuentoIdiomas: { 2: 0.15, 3: 0.25 }, diasGracia: 14 };
+export const MARCA = 'Rimana';
+
 // Cursos de la plataforma: un solo sitio y una sola cuenta para todos los idiomas.
 // Cada alumno se inscribe en cada curso por separado (tabla «matriculas» en Supabase, SQL 26).
 //   activo:          false = solo lo ve la docente (curso en preparación)

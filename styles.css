@@ -243,3 +243,13 @@ kbd{border:1px solid var(--linea);border-bottom-width:2px;border-radius:5px;padd
 .cursos-publico a { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--linea); text-decoration: none; color: inherit; }
 .cursos-publico a.activo { background: var(--acento); color: #fff; border-color: transparent; }
 .chip-curso { display: inline-block; font-size: .75rem; padding: 1px 7px; border-radius: 999px; background: #efe9dc; margin-left: 4px; }
+
+/* página pública Rimana: idiomas y formulario de planes */
+.idiomas-publico{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:12px 0 8px}
+.idioma{background:var(--papel);border:1px solid var(--linea);border-radius:16px;padding:18px;display:flex;flex-direction:column}
+.idioma h3{margin:2px 0 4px}.idioma .sub{flex:1}.idioma .btn{justify-content:center}
+.idioma .nativo{font-size:1.5rem;font-weight:700;color:var(--acento)}
+.elegir-idiomas{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 12px}
+.elegir-idiomas label{display:flex;align-items:center;gap:6px;padding:8px 14px;border:1px solid var(--linea);border-radius:999px;cursor:pointer;background:var(--papel)}
+.cond{color:var(--suave);padding-left:1.1em}
+.aviso-pago{border-color:var(--pend)}.aviso-pago.vencido{border:2px solid var(--mal)}
