@@ -67,7 +67,7 @@ export const CURSOS = {
     },
   },
   en: {
-    activo: false,
+    activo: true,
     nombreCurso: 'Inglés desde cero',
     slug: 'ingles',
     carpetaMedios: 'en/',
@@ -107,7 +107,7 @@ export const CURSOS = {
     },
   },
   fr: {
-    activo: false,
+    activo: true,
     nombreCurso: 'Francés desde cero',
     slug: 'frances',
     carpetaMedios: 'fr/',
