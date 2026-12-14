@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-14c';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-14d';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -2539,8 +2539,16 @@ function vPublico() {
     <p class="sub"><a href="#/verificar">Verificar un certificado</a> · <a href="#/terminos">Términos y privacidad</a></p>`;
   $app.querySelector('#secplanes').append(seccionPlanes());
   $app.querySelector('[data-ir]').onclick = () => document.getElementById('idiomas').scrollIntoView({ behavior: 'smooth' });
-  if (location.hash.startsWith('#/planes')) document.getElementById('planes').scrollIntoView();
+  if (location.hash.startsWith('#/planes')) requestAnimationFrame(() => document.getElementById('planes')?.scrollIntoView());
 }
+// «Planes» en la barra: si la página pública ya está abierta, solo baja a los planes (antes no hacía nada al estar ya en #/planes)
+document.addEventListener('click', ev => {
+  const a = ev.target.closest('a[href="#/planes"]'); const sec = document.getElementById('planes');
+  if (!a || !sec) return;
+  ev.preventDefault();
+  if (location.hash !== '#/planes') history.replaceState(null, '', '#/planes');
+  sec.scrollIntoView({ behavior: 'smooth' });
+});
 // Página «Tu plan»: resumen del plan elegido (el pago en línea se conectará aquí)
 function vPagar() {
   nav();
