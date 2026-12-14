@@ -1,9 +1,9 @@
 import { SUPABASE_URL, SUPABASE_KEY, PRECIOS, CURSOS, SUSCRIPCION, MARCA } from './config.js';
-import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, resumenPalabras, proyeccion, textoProyeccion, seleccionActiva, sortearPreguntas, itemDeRef, ORALES, HABILIDADES, HABILIDAD, EJ_REPASO, EJ_UBICACION, palabrasEnTexto, fechaLocal, configurarIdioma } from './motor.js';
+import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, resumenPalabras, proyeccion, textoProyeccion, seleccionActiva, sortearPreguntas, itemDeRef, ORALES, HABILIDADES, HABILIDAD, EJ_REPASO, EJ_UBICACION, palabrasEnTexto, fechaLocal, configurarIdioma, PALABRAS_POR_TARJETA } from './motor.js';
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-14b';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-14c';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -577,6 +577,38 @@ function vozEjemplos(raiz) {
     });
   }
 }
+// Palabras nuevas tal como las ve el alumno: sobre su lámina temática si la tienen; el resto, en lista con 🔊
+async function bloquePalabras(voc) {
+  const div = h(`<div></div>`);
+  const enLam = await agruparEnLaminas(voc.map(v => v.id));
+  for (const [lam, idsL] of enLam) div.append(await laminaBloque(lam, new Set(idsL), voc));
+  const resto = voc.filter(v => ![...enLam.values()].flat().includes(v.id));
+  if (resto.length) {
+    const t = h(`<table class="vocab"></table>`);
+    resto.forEach(v => { const tr = h(`<tr><td class="ru">${esc(v.lema)}</td><td>${esc(v.traduccion || '')}${v.regimen ? `<div class="sub regimen">${esc(v.regimen)}</div>` : ''}</td><td class="cat">${esc(v.categoria || '')}</td></tr>`); tr.querySelector('.ru').append(' ', botonVoz(v.lema)); t.append(tr); });
+    div.append(t);
+  }
+  return div;
+}
+// Ventana encima de la página (panel docente: «ver como alumno»)
+function ventana(contenido) {
+  const o = h(`<div class="felicidades"><div class="caja" style="text-align:left;max-width:680px;width:100%;max-height:88vh;overflow:auto"></div></div>`);
+  const caja = o.querySelector('.caja'); caja.append(contenido);
+  const b = h(`<div class="acciones"><button class="btn" type="button">Cerrar</button></div>`);
+  b.querySelector('button').onclick = () => { speechSynthesis?.cancel?.(); o.remove(); };
+  caja.append(b); o.onclick = ev => { if (ev.target === o) { speechSynthesis?.cancel?.(); o.remove(); } };
+  document.body.append(o); resolverImgs(o); vozEjemplos(o);
+  return o;
+}
+function tarjetaReglaAlumno(r) {
+  return h(`<div><div class="etq">${/^P/.test(r.id) ? 'Pronunciación nueva' : 'Regla nueva'}</div><div class="regla" style="margin-top:6px"><b style="font-size:18px">${esc(r.nombre)}</b>${explicacionHtml(r.explicacion || r.descripcion || '')}${r.ejemplo ? `<div class="texto-ru ej-voz">${esc(r.ejemplo)}</div>` : ''}</div></div>`);
+}
+// las palabras con audio grabado (tarjetas «audio») se registran al cargar el curso; la docente puede abrir un ejercicio sin pasar por ahí
+async function asegurarAudios() {
+  if (audiosPalabra.size || asegurarAudios.hecho) return;
+  asegurarAudios.hecho = true;
+  try { registrarAudios(await api.ejerciciosLigeros()); } catch {}
+}
 // ---------- Racha: días seguidos con actividad (cuenta hoy o, si hoy aún no hay, hasta ayer)
 function racha(intentos, eventos) {
   const dia = t => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
@@ -1113,15 +1145,7 @@ async function vInicio() {
     const voc = await api.vocabulario(sig.ids); voc.sort((a, b) => sig.ids.indexOf(a.id) - sig.ids.indexOf(b.id));
     card.append(h(`<div class="etq">${sig.ejercicio ? 'Palabras nuevas' : 'Palabras para volver a aprender'}${sig.pendientes > sig.ids.length ? ` · ${sig.ids.length} de ${sig.pendientes}` : ''}</div>`));
     card.append(h(`<p class="instr">${sig.ejercicio ? 'Antes del ejercicio, conoce estas palabras:' : 'Estas palabras todavía no las dominas. Míralas con calma: volverán en tu repaso.'}</p>`));
-    // palabras con lámina temática: se presentan sobre la imagen; el resto, en la lista
-    const enLam = await agruparEnLaminas(voc.map(v => v.id));
-    for (const [lam, idsL] of enLam) card.append(await laminaBloque(lam, new Set(idsL), voc));
-    const resto = voc.filter(v => ![...enLam.values()].flat().includes(v.id));
-    if (resto.length) {
-      const t = h(`<table class="vocab"></table>`);
-      resto.forEach(v => { const tr = h(`<tr><td class="ru">${esc(v.lema)}</td><td>${esc(v.traduccion || '')}${v.regimen ? `<div class="sub regimen">${esc(v.regimen)}</div>` : ''}</td><td class="cat">${esc(v.categoria || '')}</td></tr>`); tr.querySelector('.ru').append(' ', botonVoz(v.lema)); t.append(tr); });
-      card.append(t);
-    }
+    card.append(await bloquePalabras(voc));
     const b = h(`<div class="acciones"><button class="btn" type="button">Ya las vi, continuar →</button></div>`);
     b.querySelector('button').onclick = async e => { e.target.disabled = true; await api.registrar('intro', sig.ids); vInicio(); };
     card.append(b);
@@ -1220,7 +1244,9 @@ async function vEscenario(id) {
   // reglas: cada una aparece en la lista justo antes del primer ejercicio que la necesita (como la ve el alumno)
   const vistas = new Set();
   const vistos = new Set();   // reglas «disparadas» ya mostradas en esta lista (cada una una sola vez)
-  for (const s of m.esc) { if (s.id === id) break; for (const x of (pan.porLeccion.get(s.id)?.orden || [])) x.reqReglas.forEach(g => vistas.add(g)); }
+  const conocidas = new Set();   // palabras ya presentadas a un alumno que empieza de cero
+  for (const s of m.esc) { if (s.id === id) break; for (const x of (pan.porLeccion.get(s.id)?.orden || [])) { x.reqReglas.forEach(g => vistas.add(g)); [...x.reqV, ...(x.ensena || [])].forEach(v => conocidas.add(v)); } }
+  const botonAlumno = (f, crear) => { const b = h(`<button class="btn sec" type="button">👁 Ver como alumno</button>`); b.onclick = async () => { b.disabled = true; try { ventana(await crear()); } finally { b.disabled = false; } }; f.append(b); };
   const todas = new Map((reglasCache || await api.reglas()).map(g => [g.id, g]));
   $app.append(h(`<h2>Ejercicios de la lección</h2>`));
   $app.append(h(`<p class="sub">Orden para un alumno que empieza de cero: 📘 son las tarjetas de reglas nuevas, en el momento en que aparecen. Puedes cambiar el orden de los ejercicios (arrastrar o flechas); las reglas siempre se presentan antes del primer ejercicio que las necesita.</p>`));
@@ -1230,7 +1256,19 @@ async function vEscenario(id) {
       vistas.add(g); const rg = todas.get(g) || { id: g, nombre: g };
       const f = h(`<div class="fila fila-regla"><div class="num">📘</div><div class="txt"><b>${esc(rg.nombre)}</b><small>Regla nueva · ${esc(rg.id)}${(() => { const pe = m.ejs.find(e => !e.escenario && e.gram.includes(g)); return pe ? ` · luego se practica con <a href="#/x/${pe.id}">${esc(pe.id)}</a> (si la lección no tiene otro ejercicio de esta regla a mano)` : ''; })()}</small></div><button class="btn sec" type="button">Ver / editar</button></div>`);
       f.querySelector('button').onclick = () => editarRegla(rg, () => vEscenario(id));
+      botonAlumno(f, () => tarjetaReglaAlumno(rg));
       lista.append(f);
+    }
+    const nuevasV = x.sinLista ? [] : x.reqV.filter(v => !conocidas.has(v));
+    [...x.reqV, ...(x.ensena || [])].forEach(v => conocidas.add(v));
+    if (nuevasV.length) {
+      const fp = h(`<div class="fila fila-regla"><div class="num">🔤</div><div class="txt"><b>Palabras nuevas (${nuevasV.length})</b><small>Antes del ejercicio ${i + 1}: el alumno las ve con su 🔊${nuevasV.length > PALABRAS_POR_TARJETA ? ` en ${Math.ceil(nuevasV.length / PALABRAS_POR_TARJETA)} tarjetas` : ''}</small></div></div>`);
+      botonAlumno(fp, async () => {
+        const voc = await api.vocabulario(nuevasV); voc.sort((a, b) => nuevasV.indexOf(a.id) - nuevasV.indexOf(b.id));
+        const d = h(`<div><div class="etq">Palabras nuevas</div><p class="instr">Antes del ejercicio, conoce estas palabras:</p></div>`);
+        d.append(await bloquePalabras(voc)); return d;
+      });
+      lista.append(fp);
     }
     lista.append(h(fila(x, i)));
     for (const rg of [...todas.values()].filter(g => !vistos.has(g.id) && ids(g.disparadores).includes(x.id))) {
@@ -1242,11 +1280,13 @@ async function vEscenario(id) {
         vistas.add(q); const rq = todas.get(q) || { id: q, nombre: q };
         const fq = h(`<div class="fila fila-regla"><div class="num">📘</div><div class="txt"><b>${esc(rq.nombre)}</b><small>Regla nueva · ${esc(rq.id)} · aparece aquí porque la pide ${esc(rg.id)}, que viene en seguida</small></div><button class="btn sec" type="button">Ver / editar</button></div>`);
         fq.querySelector('button').onclick = () => editarRegla(rq, () => vEscenario(id));
+        botonAlumno(fq, () => tarjetaReglaAlumno(rq));
         lista.append(fq);
       }
       vistas.add(rg.id);
       const f = h(`<div class="fila fila-regla"><div class="num">📘</div><div class="txt"><b>${esc(rg.nombre)}</b><small>Regla nueva · ${esc(rg.id)} · después de este ejercicio (o del primero de su lista que haga el alumno)</small></div><button class="btn sec" type="button">Ver / editar</button></div>`);
       f.querySelector('button').onclick = () => editarRegla(rg, () => vEscenario(id));
+      botonAlumno(f, () => tarjetaReglaAlumno(rg));
       lista.append(f);
     }
   });
@@ -1260,11 +1300,14 @@ async function vEscenario(id) {
   }
 }
 
+let vistaAlumno = false;   // panel docente: ver el ejercicio exactamente como el alumno (sin botones ni notas de edición)
 async function vEjercicio(id) {
   nav('inicio');
   $app.innerHTML = `<p class="cargando">Cargando…</p>`;
   const ej = await api.ejercicio(id);
   const c = typeof ej.contenido === 'string' ? JSON.parse(ej.contenido) : ej.contenido;
+  if (perfil?.rol === 'docente') await asegurarAudios();
+  const comoAlumno = perfil?.rol === 'docente' && vistaAlumno;
   if (perfil?.rol !== 'docente') {
     if (c.tipo === 'descubrir' && HAY_VOZ && !guiaVista('voz')) return guia('voz', () => vEjercicio(id));
     if (pideTeclado(c, ej.tipo_ejercicio) && !guiaVista('teclado')) return guia('teclado', () => vEjercicio(id));
@@ -1277,9 +1320,14 @@ async function vEjercicio(id) {
 
   $app.innerHTML = perfil.rol === 'docente' ? `<div class="migas"><a href="#/e/${ej.escenario}">← ${esc(ej.escenario)}</a> · ejercicio ${pos + 1} de ${hermanos.length}</div>` : `<div class="migas"><a href="#/">← Salir</a></div>`;
   if (perfil.rol === 'docente') {
-    const be = h(`<button class="btn sec" type="button" style="float:right">✏️ Editar</button>`);
-    be.onclick = () => editarEjercicio(ej, c);
-    $app.querySelector('.migas').append(be);
+    const bv = h(`<button class="btn sec" type="button" style="float:right;margin-left:6px">${comoAlumno ? '✏️ Volver a vista docente' : '👁 Ver como alumno'}</button>`);
+    bv.onclick = () => { vistaAlumno = !vistaAlumno; vEjercicio(id); };
+    $app.querySelector('.migas').append(bv);
+    if (!comoAlumno) {
+      const be = h(`<button class="btn sec" type="button" style="float:right">✏️ Editar</button>`);
+      be.onclick = () => editarEjercicio(ej, c);
+      $app.querySelector('.migas').append(be);
+    } else $app.append(h(`<p class="aviso-alumno">👁 Vista de alumno: así ve este ejercicio. Tus respuestas aquí no cuentan como intento de un alumno.</p>`));
   }
   const card = h(`<div class="tarjeta">${cabeceraEj(ej)}<div class="media"></div><div class="cuerpo"></div><div class="res"></div><div class="acciones"></div></div>`);
   $app.append(card);
@@ -1296,7 +1344,8 @@ async function vEjercicio(id) {
     const sel = (e && (seleccionActiva(m, e) || sortearPreguntas(m, e))) || [];
     const items = sel.map(r => itemDeRef(m, r)?.it).filter(Boolean);
     if (items.length) ejR = { ...ej, contenido: { ...c, items } };
-  } else if (c.n && perfil?.rol === 'docente') card.querySelector('.instr').insertAdjacentHTML('afterend', `<p class="sub">Banco de ${c.items.length} preguntas${c.grupo ? ` (grupo ${esc(c.grupo)})` : ''}; al alumno se le muestran ${c.n}.</p>`);
+  } else if (c.n && Array.isArray(c.items) && comoAlumno) ejR = { ...ej, contenido: { ...c, items: barajar([...c.items]).slice(0, c.n) } };   // como el alumno: solo n preguntas al azar
+  else if (c.n && perfil?.rol === 'docente') card.querySelector('.instr').insertAdjacentHTML('afterend', `<p class="sub">Banco de ${c.items.length} preguntas${c.grupo ? ` (grupo ${esc(c.grupo)})` : ''}; al alumno se le muestran ${c.n}.</p>`);
   const r = await renderizar(ejR);
   setTimeout(() => resolverImgs(card), 0);
   card.querySelector('.cuerpo').append(r.el);
@@ -2394,48 +2443,91 @@ function precioSuscripcion(n, per) {
   const ahorro = 1 - total / (SUSCRIPCION.mensual * n * (per === 'anual' ? 12 : 1));
   return { total, d, porMes: per === 'anual' ? total / 12 : total, ahorro: Math.round(ahorro * 100) };
 }
-// Planes: primero «¿uno o varios idiomas?», después los precios mensual y anual de lo elegido
+// Banderas de la página pública (SVG propio: Windows no dibuja los emoji de banderas). Orden de los idiomas: EE. UU., Francia, Rusia
+const ORDEN_PUBLICO = ['en', 'fr', 'ru'];
+const BANDERA = {
+  en: `<svg viewBox="0 0 38 20" aria-hidden="true">${[...Array(13)].map((_, i) => `<rect y="${i * 20 / 13}" width="38" height="${20 / 13}" fill="${i % 2 ? '#fff' : '#b22234'}"/>`).join('')}<rect width="15.2" height="${7 * 20 / 13}" fill="#3c3b6e"/></svg>`,
+  fr: '<svg viewBox="0 0 3 2" aria-hidden="true"><rect width="1" height="2" fill="#0055a4"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#ef4135"/></svg>',
+  ru: '<svg viewBox="0 0 9 6" aria-hidden="true"><rect width="9" height="2" fill="#fff"/><rect y="2" width="9" height="2" fill="#0039a6"/><rect y="4" width="9" height="2" fill="#d52b1e"/></svg>',
+};
+const cursosPublicos = () => cursosActivos().sort((a, b) => (ORDEN_PUBLICO.indexOf(a) + 1 || 99) - (ORDEN_PUBLICO.indexOf(b) + 1 || 99));
+const bandera = c => BANDERA[c] ? `<span class="bandera" title="${esc(CURSOS[c].idioma.nombreSistema)}">${BANDERA[c]}</span>` : '';
+// precio de n niveles completos (pago único), con el mismo descuento por varios idiomas
+function precioNiveles(n) {
+  const ks = Object.keys(SUSCRIPCION.descuentoIdiomas || {}).map(Number).filter(k => k <= n).sort((x, y) => y - x);
+  const d = ks.length ? SUSCRIPCION.descuentoIdiomas[ks[0]] : 0;
+  return { total: Math.round(SUSCRIPCION.nivel * n * (1 - d) * 100) / 100, d };
+}
+// Planes: 1) ¿uno o varios idiomas? → cuáles; 2) ¿suscripción o un nivel completo? → las opciones de lo elegido
 function seccionPlanes() {
-  const activos = cursosActivos();
+  const activos = cursosPublicos();
   const el = h(`<div class="tarjeta planes-form"><h3 style="margin-top:0">¿Quieres aprender uno o varios idiomas?</h3>
     <div class="acciones opciones-cant"><button class="btn sec" type="button" data-cant="1">Un idioma</button>${activos.length > 1 ? '<button class="btn sec" type="button" data-cant="n">Varios idiomas</button>' : ''}</div>
-    <div data-idiomas></div><div data-res></div></div>`);
-  const $id = el.querySelector('[data-idiomas]'), $res = el.querySelector('[data-res]');
-  let cant = null;
+    <div data-idiomas></div><div data-modo hidden><h3>¿Prefieres una suscripción mensual o pagar una sola vez por un nivel completo?</h3>
+    <div class="acciones opciones-modo"><button class="btn sec" type="button" data-m="sus">Suscripción</button><button class="btn sec" type="button" data-m="nivel">Un nivel completo</button></div></div>
+    <div data-res></div></div>`);
+  const $id = el.querySelector('[data-idiomas]'), $modo = el.querySelector('[data-modo]'), $res = el.querySelector('[data-res]');
+  let cant = null, modo = null;
   const elegidos = () => [...$id.querySelectorAll('input:checked')].map(x => x.value);
-  const pintar = () => {
-    const ids = elegidos();
-    if (!ids.length || (cant === 'n' && ids.length < 2)) { $res.innerHTML = cant === 'n' ? '<p class="sub">Marca al menos 2 idiomas.</p>' : ''; return; }
-    const n = ids.length, nombres = listaY(ids.map(c => CURSOS[c].idioma.nombre));
+  const nombreI = c => CURSOS[c].idioma.nombreSistema;
+  const pintarSus = ids => {
+    const n = ids.length;
     const tarjeta = per => { const p = precioSuscripcion(n, per);
       const nota = per === 'anual' ? `equivale a ${dinero(p.porMes)} al mes${p.ahorro > 0 ? ` (ahorras ${p.ahorro} %)` : ''}` : n > 1 ? `${Math.round(p.d * 100)} % de descuento por ${n} idiomas` : 'Pagas mes a mes';
       return `<div class="plan ${per === 'anual' ? 'dest' : ''}"><div class="etq">${per === 'anual' ? 'Pago anual' : 'Pago mensual'}</div><h3>${n > 1 ? `${n} idiomas` : esc(CURSOS[ids[0]].nombreCurso)}</h3>
         <div class="precio">${dinero(p.total)}<span>${per === 'anual' ? ' / año' : ' / mes'}</span></div><div class="sub">${esc(nota)}</div>
         <ul><li>${esc(COND_PER[per])}</li></ul><a class="btn" href="#/pagar?plan=${per}&idiomas=${ids.join(',')}">Elegir</a></div>`; };
-    $res.innerHTML = `<p><b>${esc(nombres[0].toUpperCase() + nombres.slice(1))}</b></p><div class="planes">${tarjeta('mensual')}${tarjeta('anual')}</div>
-      <ul class="cond">${COND.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    $res.innerHTML = `<div class="planes">${tarjeta('mensual')}${tarjeta('anual')}</div><ul class="cond">${COND.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  };
+  const pintarNivel = ids => {
+    const conVenta = ids.filter(c => (CURSOS[c].nivelesALaVenta || []).length), sinVenta = ids.filter(c => !conVenta.includes(c));
+    const aviso = sinVenta.length ? `<p class="sub">${esc(listaY(sinVenta.map(nombreI)))}: sus niveles todavía no se venden por separado. Por ahora ${sinVenta.length > 1 ? 'se aprenden' : 'se aprende'} con suscripción.</p>` : '';
+    if (!conVenta.length) { $res.innerHTML = aviso; return; }
+    $res.innerHTML = `${aviso}<div class="elegir-niveles">${conVenta.map(c => `<label>${bandera(c)} ${esc(nombreI(c))}: <select data-c="${c}">${NIVELES_TODOS.map(nv => { const ok = CURSOS[c].nivelesALaVenta.includes(nv);
+      return `<option value="${nv}" ${ok ? '' : 'disabled'}>${nv}${ok ? '' : ' (próximamente)'}</option>`; }).join('')}</select></label>`).join('')}</div><div data-nv></div>`;
+    const sels = [...$res.querySelectorAll('select')];
+    sels.forEach(x => { x.value = CURSOS[x.dataset.c].nivelesALaVenta[0]; });
+    const total = () => {
+      const n = conVenta.length, p = precioNiveles(n), q = sels.map(x => `${x.dataset.c}:${x.value}`).join(',');
+      $res.querySelector('[data-nv]').innerHTML = `<div class="planes"><div class="plan dest"><div class="etq">Pago único</div><h3>${n > 1 ? `${n} niveles completos` : `Nivel ${esc(sels[0].value)} completo`}</h3>
+        <div class="precio">${dinero(p.total)}<span> pago único</span></div><div class="sub">${n > 1 ? `${Math.round(p.d * 100)} % de descuento por ${n} idiomas` : 'Sin vencimiento'}</div>
+        <ul><li>Todas las lecciones del nivel, sin vencimiento, mientras la plataforma esté en funcionamiento</li><li>Prueba de ubicación al empezar; reembolso dentro de 15 días</li></ul>
+        <a class="btn" href="#/pagar?plan=nivel&niveles=${esc(q)}">Elegir</a></div></div>`;
+    };
+    sels.forEach(x => x.onchange = total); total();
+  };
+  const pintar = () => {
+    const ids = elegidos();
+    const listo = ids.length && !(cant === 'n' && ids.length < 2);
+    $modo.hidden = !listo;
+    if (!listo) { $res.innerHTML = cant === 'n' ? '<p class="sub">Marca al menos 2 idiomas.</p>' : ''; return; }
+    if (!modo) { $res.innerHTML = ''; return; }
+    if (modo === 'sus') pintarSus(ids); else pintarNivel(ids);
   };
   el.querySelectorAll('[data-cant]').forEach(b => b.onclick = () => {
     cant = b.dataset.cant;
     el.querySelectorAll('[data-cant]').forEach(x => x.classList.toggle('sec', x !== b));
     const tipo = cant === '1' ? 'radio' : 'checkbox';
-    $id.innerHTML = `<p class="sub">${cant === '1' ? '¿Cuál?' : 'Marca los idiomas que quieres aprender:'}</p><div class="elegir-idiomas">${activos.map(c => `<label><input type="${tipo}" name="idioma-plan" value="${c}" ${c === CURSO ? 'checked' : ''}> ${esc(CURSOS[c].idioma.nombreSistema)}</label>`).join('')}</div>`;
+    $id.innerHTML = `<p class="sub">${cant === '1' ? '¿Cuál?' : 'Marca los idiomas que quieres aprender:'}</p><div class="elegir-idiomas">${activos.map(c => `<label><input type="${tipo}" name="idioma-plan" value="${c}"> ${bandera(c)} ${esc(nombreI(c))}</label>`).join('')}</div>`;
     $id.querySelectorAll('input').forEach(x => x.onchange = pintar); pintar();
   });
-  const conNivel = activos.filter(c => (CURSOS[c].nivelesALaVenta || []).length);
-  if (conNivel.length) el.append(h(`<p class="sub">¿Prefieres pagar una sola vez? ${conNivel.map(c => `<a href="${esc(enlaceCurso(c))}#/pagar?plan=nivel&nivel=${esc(CURSOS[c].nivelesALaVenta[0])}">Compra un nivel de ${esc(CURSOS[c].idioma.nombre)} (${esc(CURSOS[c].nivelesALaVenta.join(', '))})</a>`).join(' · ')} por ${esc(PRECIOS.nivel.precio)}, sin vencimiento.</p>`));
+  el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
+    modo = b.dataset.m;
+    el.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('sec', x !== b));
+    pintar();
+  });
   return el;
 }
 // Página pública única de Rimana: los idiomas disponibles, cómo funciona y los planes
 function vPublico() {
   nav(); marca('');
-  const activos = cursosActivos(), nombres = listaY(activos.map(c => CURSOS[c].idioma.nombre));
-  $app.innerHTML = `<section class="heroe"><h1>Aprende ${esc(nombres)} a tu ritmo</h1>
+  const activos = cursosPublicos();
+  $app.innerHTML = `<section class="heroe"><h1>Aprende un idioma extranjero a tu ritmo</h1><div class="banderas">${activos.map(bandera).join('')}</div>
     <p class="grande">${esc(MARCA_APP)} es una plataforma de idiomas para hispanohablantes: lecciones cortas que se ordenan solas según lo que ya sabes, repaso inteligente de palabras y corrección inmediata de lo que escribes.</p>
     <div class="acciones"><button class="btn" type="button" data-ir="idiomas">Elige tu idioma</button>${sesion ? '' : '<a class="btn sec" href="#/entrar">Ya tengo cuenta</a>'}</div></section>
     <h2 id="idiomas">Idiomas disponibles</h2>
     <div class="idiomas-publico">${activos.map(c => { const I = CURSOS[c].idioma;
-      return `<div class="idioma"><div class="nativo">${esc(I.nombreNativo)}</div><h3>${esc(CURSOS[c].nombreCurso)}</h3><p class="sub">${esc(I.publico)}. Prueba gratis: ${esc(I.pruebaIncluye.charAt(0).toLowerCase() + I.pruebaIncluye.slice(1))}.</p>
+      return `<div class="idioma">${bandera(c)}<div class="nativo">${esc(I.nombreNativo)}</div><h3>${esc(CURSOS[c].nombreCurso)}</h3><p class="sub">${esc(I.publico)}. Prueba gratis: ${esc(I.pruebaIncluye.charAt(0).toLowerCase() + I.pruebaIncluye.slice(1))}.</p>
         <a class="btn" href="${esc(enlaceCurso(c))}#/${sesion ? '' : 'registro'}">${sesion ? 'Ir al curso' : 'Prueba gratis'}</a></div>`; }).join('')}</div>
     <section class="ventajas">
       <div><b>🧭 Ruta personal</b><p>La plataforma decide la siguiente tarea según tu avance: nunca ves una palabra o regla que no te hayan enseñado.</p></div>
@@ -2453,13 +2545,17 @@ function vPublico() {
 function vPagar() {
   nav();
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
-  const plan = q.get('plan') || 'mensual', nivel = NIVELES_A_LA_VENTA.includes(q.get('nivel')) ? q.get('nivel') : NIVELES_A_LA_VENTA[0];
+  const plan = q.get('plan') || 'mensual';
   const per = plan === 'anual' ? 'anual' : 'mensual';
   const ids = (q.get('idiomas') || CURSO).split(',').filter(c => CURSOS[c]?.activo);
-  const p = precioSuscripcion(ids.length || 1, per);
-  const desc = plan === 'nivel' ? `Un nivel (${nivel}) · ${PRECIOS.nivel.precio} pago único`
+  // niveles: «ru:A1,fr:A1»; un enlace antiguo «nivel=A1» es del curso actual
+  const niveles = (q.get('niveles') || (q.get('nivel') ? `${CURSO}:${q.get('nivel')}` : `${CURSO}:${NIVELES_A_LA_VENTA[0] || ''}`)).split(',').map(x => x.split(':'))
+    .filter(([c, nv]) => CURSOS[c]?.activo && (CURSOS[c].nivelesALaVenta || []).includes(nv));
+  const p = precioSuscripcion(ids.length || 1, per), pn = precioNiveles(niveles.length || 1);
+  const nivel = niveles.map(([, nv]) => nv).join(', ');
+  const desc = plan === 'nivel' ? (niveles.length ? `Nivel completo · ${listaY(niveles.map(([c, nv]) => `${CURSOS[c].idioma.nombre} ${nv}`))} · ${dinero(pn.total)} pago único` : 'Ese nivel todavía no está a la venta.')
     : `Suscripción ${per} · ${listaY(ids.map(c => CURSOS[c].idioma.nombre))} · ${dinero(p.total)}${per === 'anual' ? ' / año' : ' / mes'}`;
-  const aviso = plan === 'nivel' ? `<p class="sub">La compra de un nivel cubre solo las lecciones del nivel ${nivel}, sin vencimiento, mientras la plataforma esté en funcionamiento. Después del pago puedes hacer una prueba de ubicación: si ya dominas parte del nivel, empiezas desde ese punto y el precio es el mismo; si tu nivel es otro, puedes cambiar de nivel antes de empezar o pedir el reembolso dentro de 15 días.</p>`
+  const aviso = plan === 'nivel' ? `<p class="sub">La compra de un nivel cubre solo las lecciones de ese nivel (${esc(nivel)}), sin vencimiento, mientras la plataforma esté en funcionamiento. Después del pago puedes hacer una prueba de ubicación: si ya dominas parte del nivel, empiezas desde ese punto y el precio es el mismo; si tu nivel es otro, puedes cambiar de nivel antes de empezar o pedir el reembolso dentro de 15 días.</p>`
     : `<ul class="cond">${[...COND, COND_PER[per]].map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
   $app.innerHTML = `<div class="tarjeta"><h1>Tu plan</h1><p><b>${esc(desc)}</b></p>${aviso}
     <p>El pago en línea estará disponible muy pronto.</p>
