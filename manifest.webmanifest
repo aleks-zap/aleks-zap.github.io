@@ -1,7 +1,7 @@
 {
- "name": "Ruso desde cero",
- "short_name": "Ruso",
- "description": "Curso de ruso para hispanohablantes",
+ "name": "Rimana",
+ "short_name": "Rimana",
+ "description": "Ruso, inglés y francés para hispanohablantes",
  "lang": "es",
  "start_url": "./",
  "scope": "./",
