@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-15a';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-15b';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -1391,10 +1391,14 @@ async function vEjercicio(id) {
 
 // Repaso escrito generado con IA: preguntas o una tarea breve con palabras obligatorias; lo corrige la IA
 function repasoEscrito(card, t, ids, m, vocab) {
-  card.append(h(`<div><p class="instr">Repaso escrito</p><div class="cat-ej">escritura</div>${t.enunciado ? `<p class="enunciado">${esc(t.enunciado)}</p>` : ''}</div>`));
+  // la consigna va en un solo idioma: si los ítems traen pregunta, no se repite el enunciado
+  const conPregunta = (t.items || []).some(it => it.pregunta);
+  card.append(h(`<div><p class="instr">Repaso escrito</p><div class="cat-ej">escritura</div>${t.enunciado && !conPregunta ? `<p class="enunciado">${esc(t.enunciado)}</p>` : ''}</div>`));
+  // palabras obligatorias en español: el alumno debe recordarlas en el idioma que estudia
+  const trad = {}; ids.filter(x => /^V/.test(x) && vocab[x]).forEach(x => { trad[vocab[x].lema] = vocab[x].traduccion || vocab[x].lema; });
   const cuerpo = h(`<div></div>`); card.append(cuerpo);
   const resp = (t.items || []).map(it => {
-    const b = h(`<div class="item-escrito">${it.pregunta ? `<div class="texto-ru">${esc(it.pregunta)}</div>` : ''}<p class="sub">Palabras obligatorias: ${(it.palabras || []).map(w => `<b class="ru">${esc(w)}</b>`).join(', ')}</p>${(it.reglas || []).length ? `<p class="sub">Regla a practicar: <b>${it.reglas.map(esc).join('</b>, <b>')}</b></p>` : ''}<textarea rows="3" placeholder="Escribe en ${IDIOMA.nombre}"></textarea></div>`);
+    const b = h(`<div class="item-escrito">${it.pregunta ? (it.idioma === 'es' ? `<p class="enunciado">${esc(it.pregunta)}</p>` : `<div class="texto-ru">${esc(it.pregunta)}</div>`) : ''}<p class="sub">Usa estas palabras (escríbelas en ${IDIOMA.nombre}): ${(it.palabras || []).map(w => `<b>${esc(trad[w] || w)}</b>`).join(', ')}</p>${(it.reglas || []).length ? `<p class="sub">Regla a practicar: <b>${it.reglas.map(esc).join('</b>, <b>')}</b></p>` : ''}<textarea rows="3" placeholder="Escribe en ${IDIOMA.nombre}"></textarea></div>`);
     cuerpo.append(b); return b.querySelector('textarea');
   });
   cuerpo.after(tecladoRuso(card));
