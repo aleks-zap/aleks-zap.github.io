@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-14e';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-15a';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -24,8 +24,8 @@ function cambiarCurso(c) {
   if (location.pathname + location.search === u) { location.hash = '#/'; location.reload(); } else location.href = u + '#/';
 }
 const enlaceCurso = c => `${location.pathname}?curso=${encodeURIComponent(CURSOS[c].slug || c)}`;
-const MARCA_APP = MARCA || 'Rimana';
-// cabecera: «Rimana» y, dentro de un curso, el idioma al lado; la página pública muestra solo la marca
+const MARCA_APP = MARCA || 'Abecé';
+// cabecera: «Abecé» y, dentro de un curso, el idioma al lado; la página pública muestra solo la marca
 function marca(sub = IDIOMA0.nombreSistema) {
   const mk = document.querySelector('.marca'); if (mk) mk.innerHTML = `${String(MARCA_APP).replace(/</g,'')} <span>${String(sub || '').replace(/</g,'')}</span>`;
   document.title = sub ? `${NOMBRE_CURSO} · ${MARCA_APP}` : MARCA_APP;
@@ -2518,7 +2518,7 @@ function seccionPlanes() {
   });
   return el;
 }
-// Página pública única de Rimana: los idiomas disponibles, cómo funciona y los planes
+// Página pública única de Abecé: los idiomas disponibles, cómo funciona y los planes
 function vPublico() {
   nav(); marca('');
   const activos = cursosPublicos();
