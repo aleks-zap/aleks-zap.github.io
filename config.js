@@ -17,6 +17,13 @@ export const PRECIOS = {
 export const SUSCRIPCION = { mensual: 14.90, anual: 129, nivel: 79, descuentoIdiomas: { 2: 0.15, 3: 0.25 }, diasGracia: 14 };
 export const MARCA = 'Abecé';
 
+// Biblioteca de lectura: libros en el idioma de cada curso (se suben en «Biblioteca», menú de la docente).
+//   alumnos:          false = solo la docente la ve (en preparación); true = al terminar una lección, el alumno ve «O puedes leer un libro:»
+//                     (abrirla también pide un SQL nuevo en Supabase: hoy la base solo deja leer los libros a la docente)
+//   maxDesconocidas:  parte máxima de las palabras del libro que el alumno todavía no conoce (0.02 = 2 %)
+//   portadasMax:      cuántas portadas se muestran, como máximo, al terminar una lección
+export const BIBLIOTECA = { alumnos: false, maxDesconocidas: 0.02, portadasMax: 4 };
+
 // Cursos de la plataforma: un solo sitio y una sola cuenta para todos los idiomas.
 // Cada alumno se inscribe en cada curso por separado (tabla «matriculas» en Supabase, SQL 26).
 //   activo:          false = solo lo ve la docente (curso en preparación)

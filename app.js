@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_KEY, PRECIOS, CURSOS, SUSCRIPCION, MARCA } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, PRECIOS, CURSOS, SUSCRIPCION, MARCA, BIBLIOTECA as BIBLIOTECA0 } from './config.js';
 import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, resumenPalabras, proyeccion, textoProyeccion, seleccionActiva, sortearPreguntas, itemDeRef, ORALES, HABILIDADES, HABILIDAD, EJ_REPASO, EJ_UBICACION, palabrasEnTexto, fechaLocal, configurarIdioma, PALABRAS_POR_TARJETA } from './motor.js';
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-19a';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-19b';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -25,6 +25,7 @@ function cambiarCurso(c) {
 }
 const enlaceCurso = c => `${location.pathname}?curso=${encodeURIComponent(CURSOS[c].slug || c)}`;
 const MARCA_APP = MARCA || 'Abecé';
+const BIBLIOTECA = { alumnos: false, maxDesconocidas: 0.02, portadasMax: 4, ...(BIBLIOTECA0 || {}) };
 // cabecera: «Abecé» y, dentro de un curso, el idioma al lado; la página pública muestra solo la marca
 function marca(sub = IDIOMA0.nombreSistema) {
   const mk = document.querySelector('.marca'); if (mk) mk.innerHTML = `${String(MARCA_APP).replace(/</g,'')} <span>${String(sub || '').replace(/</g,'')}</span>`;
@@ -231,6 +232,14 @@ async function crearSupabase() {
     async intentosDe(uid) { return (await todo(() => sb.from('intentos').select('*').eq('curso', C).eq('alumno_id', uid))).sort((a, b) => new Date(b.creado_en) - new Date(a.creado_en)); },
     async pendientes() { return (await todo(() => sb.from('intentos').select('*').eq('curso', C).in('estado', ['pendiente_docente', 'pendiente_ia']).neq('ejercicio_id', 'EJ_UBICACION'))).sort((a, b) => new Date(a.creado_en) - new Date(b.creado_en)); },
     async revisar(id, campos) { ok(await sb.from('intentos').update(campos).eq('id', id)); },
+    // ---- biblioteca (sin el SQL de la biblioteca: sin libros)
+    async libros() { const r = await sb.from('libros').select('id,titulo,autor,nivel,descripcion,portada,palabras,vocab,derechos,publicado').eq('curso', C).order('id'); return r.error ? [] : r.data; },
+    async libro(id) { return ok(await sb.from('libros').select('*').eq('curso', C).eq('id', id).single()); },
+    async guardarLibro(o) { ok(await sb.from('libros').upsert({ ...o, curso: C }, { onConflict: 'curso,id' })); },
+    async publicarLibro(id, publicado) { const r = ok(await sb.from('libros').update({ publicado }).eq('curso', C).eq('id', id).select('id')); if (!r.length) throw new Error('No se guardó.'); },
+    async misLecturas() { const r = await sb.from('lecturas').select('libro_id,pagina,terminado_en').eq('curso', C).eq('alumno_id', sesion.user.id); return r.error ? [] : r.data; },
+    async lecturasDe(uid) { const r = await sb.from('lecturas').select('libro_id,pagina,terminado_en').eq('curso', C).eq('alumno_id', uid); return r.error ? [] : r.data; },
+    async guardarLectura(libro_id, campos) { ok(await sb.from('lecturas').upsert({ alumno_id: sesion.user.id, curso: C, libro_id, ...campos, actualizado_en: new Date().toISOString() }, { onConflict: 'alumno_id,curso,libro_id' })); },
   };
 }
 
@@ -258,6 +267,8 @@ async function crearDemo() {
     async subirFotoExamen() {}, async fotosExamen() { return []; },
     async certificados() { return [{ codigo: 'RU-A1-DEMO42', nombre: 'Alumno de prueba', nivel: 'A1', emitido_en: '2026-11-17', notas: { lexico: 88, lectura: 80, audicion: 75, escritura: 70, oral: 82 } }]; },
     async verificar(c) { return c.trim().toUpperCase() === 'RU-A1-DEMO42' ? { nombre: 'Alumno de prueba', nivel: 'A1', emitido_en: '2026-11-17' } : null; },
+    async libros() { return []; }, async libro() { throw new Error('En la demo no hay libros.'); }, async guardarLibro() {}, async publicarLibro() {},
+    async misLecturas() { return []; }, async lecturasDe() { return []; }, async guardarLectura() {},
     async inscribirme() {}, async resumenCursos() { return { matriculas: [{ usuario: 'a', curso: 'ru', plan: 'plataforma' }, { usuario: 'b', curso: 'ru', plan: 'prueba' }, { usuario: 'a', curso: 'en', plan: 'prueba' }], intentos: [{ curso: 'ru', alumno_id: 'a' }, { curso: 'ru', alumno_id: 'a' }], pendientes: [] }; },
     async perfil() { return { id: 'demo', matriculado: true, matriculas: Object.keys(CURSOS).map(curso => ({ curso, plan: 'completo' })), plan: new URLSearchParams(location.search).get('plan') || 'completo', nombre: 'Alumno de prueba', rol: new URLSearchParams(location.search).get('demo') === 'docente' ? 'docente' : 'alumno', orales_zoom: new URLSearchParams(location.search).has('zoom'), plan_nivel: new URLSearchParams(location.search).get('nivel') || 'A1' }; },
     async todosEscenarios() { return d.escenarios; },
@@ -897,7 +908,7 @@ function activarSelectorCurso() {
 function nav(activa) {
   if (!sesion) { $nav.innerHTML = `<a href="#/planes">Planes</a><a href="#/entrar">Entrar</a><a class="btn-mini" href="#/registro">Prueba gratis</a>`; activarSelectorCurso(); return; }
   const links = [['#/', perfil?.rol === 'docente' ? 'Lecciones' : 'Inicio', 'inicio']];
-  if (perfil?.rol === 'docente') links.push(['#/docente', 'Panel docente', 'docente']);
+  if (perfil?.rol === 'docente') links.push(['#/docente', 'Panel docente', 'docente'], ['#/biblioteca', 'Biblioteca', 'biblioteca']);
   $nav.innerHTML = selectorCurso() + links.map(([u, t, k]) => `<a href="${u}" class="${k === activa ? 'activo' : ''}">${t}</a>`).join('') +
     `<a class="chip" href="#/cuenta" title="Mi cuenta">👤 ${esc(perfil?.nombre || sesion.user.email)}</a>` + (DEMO ? '<span class="chip pend">demo</span>' : '<a href="#/salir">Salir</a>');
   activarSelectorCurso();
@@ -1180,6 +1191,7 @@ async function vInicio() {
     card.append(h(`<div>${cabeceraEj(e0, e0.hab)}</div>`));
     card.append(h(`<div class="acciones"><a class="btn" data-flujo href="#/x/${e0.id}">Empezar →</a></div>`));
   }
+  if (['elegir', 'fin'].includes(sig.tipo)) { const bl = await bloqueLibros(m); if (bl) card.append(bl); }   // entre lecciones: «O puedes leer un libro:»
   if (ubic === 'ofrecer' && !enFlujo) {
     const o = h(`<div class="tarjeta"><div class="etq">¿Ya sabías ${IDIOMA.nombre} de antes?</div><p>Si ya estudiaste ${IDIOMA.nombre}, una prueba corta de ubicación (unos 15 minutos) te lleva a la lección que te corresponde, sin repetir lo que ya sabes.</p>
       <div class="acciones"><a class="btn sec" href="#/ubicacion">Hacer la prueba</a><button class="btn sec" type="button">No, sigo desde aquí</button></div></div>`);
@@ -1740,6 +1752,150 @@ function tecladoRuso(card) {
     campo.dispatchEvent(new Event('input', { bubbles: true })); campo.focus();
   });
   return caja;
+}
+
+// ---------------------------------------------------------------- biblioteca de lectura
+// Cada libro guarda su vocabulario completo (lo prepara Claude al procesarlo): vocab = [[id de palabra del curso o null, lema, veces], …],
+// sin nombres propios ni números. Un libro se le ofrece al alumno si no lo ha terminado y si las palabras que aún no conoce
+// (palabras del curso que no se le han presentado, o palabras que el curso no tiene) son como máximo el 2 % del texto.
+// Por ahora es privada (config.js → BIBLIOTECA.alumnos = false): solo la docente la ve.
+const portadaSrc = b => /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(b?.portada || '') ? b.portada : '';
+function coberturaLibro(b, conocidos) {
+  let total = 0, desc = 0; const faltan = [];
+  for (const [id, lema, n] of b.vocab || []) { const k = Number(n) || 0; total += k; if (!id || !conocidos.has(id)) { desc += k; faltan.push([lema, k, !id]); } }
+  return { total, desconocidas: desc, frac: total ? desc / total : 1, faltan: faltan.sort((a, c) => c[1] - a[1]) };
+}
+const leidosDe = lecturas => new Set((lecturas || []).filter(l => l.terminado_en).map(l => l.libro_id));
+function librosElegibles(libros, lecturas, conocidos) {
+  const leidos = leidosDe(lecturas);
+  return libros.filter(b => !leidos.has(b.id)).map(b => ({ b, ...coberturaLibro(b, conocidos) }))
+    .filter(x => x.total > 0 && x.frac <= BIBLIOTECA.maxDesconocidas).sort((a, c) => a.frac - c.frac);
+}
+function tarjetaLibros(lista) {
+  const d = h(`<div class="libros-fin"><p class="instr">O puedes leer un libro:</p><div class="portadas"></div></div>`);
+  for (const { b } of lista.slice(0, BIBLIOTECA.portadasMax)) {
+    const src = portadaSrc(b);
+    d.querySelector('.portadas').append(h(`<a class="portada" href="#/libro/${encodeURIComponent(b.id)}" title="${esc(b.titulo)}">${src ? `<img src="${src}" alt="">` : `<div class="sin-portada" dir="auto">${esc(b.titulo)}</div>`}<span dir="auto">${esc(b.titulo)}</span></a>`));
+  }
+  return d;
+}
+// al terminar una lección (pantalla para elegir la siguiente) o todo el contenido: libros que el alumno ya puede leer
+async function bloqueLibros(m) {
+  if (perfil?.rol === 'docente' || !BIBLIOTECA.alumnos || enPrueba()) return null;
+  try {
+    const [libros, lect] = await Promise.all([api.libros(), api.misLecturas()]);
+    const ok = librosElegibles(libros.filter(b => b.publicado), lect, m.conocidos);
+    return ok.length ? tarjetaLibros(ok) : null;
+  } catch { return null; }
+}
+
+// lector: página por página; recuerda la página y, al final, registra el libro como leído
+async function vLibro(id) {
+  const docente = perfil?.rol === 'docente';
+  if (!docente && !BIBLIOTECA.alumnos) return vInicio();
+  nav(docente ? 'biblioteca' : 'inicio');
+  $app.innerHTML = `<p class="cargando">Abriendo el libro…</p>`;
+  let b, lect;
+  try { [b, lect] = await Promise.all([api.libro(id), api.misLecturas()]); }
+  catch { $app.innerHTML = ''; $app.append(h(`<div class="tarjeta"><p>Este libro no está disponible.</p><div class="acciones"><a class="btn sec" href="${docente ? '#/biblioteca' : '#/'}">Volver</a></div></div>`)); return; }
+  let paginas = b.paginas; if (typeof paginas === 'string') try { paginas = JSON.parse(paginas); } catch { paginas = []; }
+  paginas = (paginas || []).map(p => Array.isArray(p) ? p : [String(p)]);
+  if (!paginas.length) paginas = [['(Este libro todavía no tiene texto.)']];
+  const yo = (lect || []).find(l => l.libro_id === id);
+  let p = Math.max(0, Math.min(Number(yo?.pagina) || 0, paginas.length - 1));
+  const guardar = campos => api.guardarLectura(id, campos).catch(() => {});
+  const pintar = () => {
+    const ult = p === paginas.length - 1;
+    $app.innerHTML = '';
+    $app.append(h(`<div class="migas"><a href="${docente ? '#/biblioteca' : '#/'}">← ${docente ? 'Biblioteca' : 'Salir'}</a></div>`));
+    const card = h(`<div class="tarjeta lector"><h1 dir="auto" style="margin-top:0">${esc(b.titulo)}</h1>${b.autor ? `<p class="sub" dir="auto">${esc(b.autor)}</p>` : ''}
+      <div class="etq">Página ${p + 1} de ${paginas.length}</div><div class="texto-libro"></div>
+      <div class="acciones"><button class="btn sec" type="button" data-ant ${p ? '' : 'disabled'}>← Anterior</button><button class="btn" type="button" data-sig>${ult ? 'Terminé el libro ✓' : 'Siguiente →'}</button></div></div>`);
+    const t = card.querySelector('.texto-libro');
+    for (const par of paginas[p]) { const e = h(`<p dir="auto"></p>`); e.textContent = String(par ?? ''); t.append(e); }
+    card.querySelector('[data-ant]').onclick = () => { p--; guardar({ pagina: p }); pintar(); scrollTo(0, 0); };
+    card.querySelector('[data-sig]').onclick = async ev => {
+      if (!ult) { p++; guardar({ pagina: p }); pintar(); scrollTo(0, 0); return; }
+      ev.target.disabled = true;
+      try { await api.guardarLectura(id, { pagina: p, terminado_en: new Date().toISOString() }); }
+      catch { ev.target.disabled = false; card.querySelector('.acciones').after(h(`<p class="error">No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.</p>`)); return; }
+      $app.innerHTML = ''; $app.append(h(`<div class="tarjeta"><div class="copa" style="font-size:44px">📖</div><h1>¡Felicidades!</h1><p>Terminaste de leer <b dir="auto">${esc(b.titulo)}</b>. ${esc(IDIOMA.felicitacion)}</p>
+        <div class="acciones"><a class="btn" href="${docente ? '#/biblioteca' : '#/'}">${docente ? 'Volver a la biblioteca' : 'Seguir con mis lecciones →'}</a></div></div>`));
+    };
+    $app.append(card);
+  };
+  pintar();
+}
+
+// docente: libros del curso, subir un libro preparado (.json) y probar qué libros vería cada alumno
+async function vBiblioteca() {
+  if (perfil?.rol !== 'docente') return vInicio();
+  nav('biblioteca');
+  $app.innerHTML = `<h1>Biblioteca · ${esc(NOMBRE_CURSO)}</h1>
+    <p class="sub">${BIBLIOTECA.alumnos ? 'Abierta: al terminar una lección, el alumno ve los libros que ya puede leer.' : '🔒 En preparación: solo tú la ves. Ningún alumno puede abrirla todavía.'}
+    Un libro se le ofrece a un alumno si no lo ha leído y si como máximo el ${Math.round(BIBLIOTECA.maxDesconocidas * 1000) / 10} % de sus palabras le son desconocidas.</p>`;
+  const subir = h(`<div class="tarjeta"><div class="etq">Subir un libro preparado</div><p class="sub">Archivo <b>.json</b> que te entrega Claude (texto, portada y vocabulario del libro). Si el libro ya existe, se reemplaza.</p>
+    <input type="file" accept=".json,application/json"><p class="res sub"></p></div>`);
+  const lista = h(`<div class="lista"><p class="cargando">Cargando libros…</p></div>`);
+  const prueba = h(`<div class="tarjeta"><div class="etq">Probar con un alumno</div><p class="sub">Muestra qué libros le aparecerían a un alumno al terminar una lección, con su porcentaje de palabras desconocidas.</p>
+    <select><option value="">Elige un alumno…</option></select><div class="res" style="margin-top:12px"></div></div>`);
+  $app.append(subir, lista, prueba);
+  let libros = [];
+  const pintarLista = async () => {
+    libros = await api.libros();
+    lista.innerHTML = libros.length ? '' : `<p class="sub">Todavía no hay libros de ${esc(IDIOMA.nombre)}.</p>`;
+    for (const b of libros) {
+      const lemas = (b.vocab || []).length, src = portadaSrc(b);
+      const f = h(`<div class="fila libro-fila">${src ? `<img class="mini-portada" src="${src}" alt="">` : '<div class="mini-portada">📕</div>'}
+        <div class="txt"><b dir="auto">${esc(b.id)} · ${esc(b.titulo)}</b><small dir="auto">${esc([b.autor, b.nivel, `${(b.palabras || 0).toLocaleString('es')} palabras`, `${lemas.toLocaleString('es')} palabras distintas`, b.derechos].filter(Boolean).join(' · '))}</small>
+        <label class="sub" style="display:block;margin-top:4px"><input type="checkbox" ${b.publicado ? 'checked' : ''}> Listo para alumnos</label></div>
+        <a class="btn sec" href="#/libro/${encodeURIComponent(b.id)}">Leer</a></div>`);
+      const cb = f.querySelector('input');
+      cb.onchange = async () => { cb.disabled = true; try { await api.publicarLibro(b.id, cb.checked); b.publicado = cb.checked; } catch { cb.checked = !cb.checked; } cb.disabled = false; };
+      lista.append(f);
+    }
+  };
+  subir.querySelector('input').onchange = async ev => {
+    const res = subir.querySelector('.res'), file = ev.target.files[0]; if (!file) return;
+    res.textContent = 'Subiendo…';
+    try {
+      const d = JSON.parse(await file.text());
+      if (d.formato !== 'abece-libro-1') throw new Error('No es un archivo de libro preparado para la plataforma.');
+      if (d.curso !== CURSO) throw new Error(`Este libro es del curso «${CURSOS[d.curso]?.nombreCurso || d.curso}». Cambia a ese curso (menú de arriba) y vuelve a subirlo.`);
+      if (!d.id || !d.titulo || !Array.isArray(d.paginas) || !Array.isArray(d.vocab)) throw new Error('Al archivo le faltan datos (id, título, páginas o vocabulario).');
+      const fila = { id: d.id, titulo: d.titulo, autor: d.autor || null, nivel: d.nivel || null, descripcion: d.descripcion || null, derechos: d.derechos || null,
+        portada: portadaSrc(d) || null, palabras: d.palabras || null, vocab: d.vocab, paginas: d.paginas };
+      if (!libros.some(b => b.id === d.id)) fila.publicado = false;
+      await api.guardarLibro(fila);
+      res.textContent = `✓ «${d.titulo}» guardado (${d.paginas.length} páginas).`;
+      await pintarLista();
+    } catch (e) { res.textContent = '⚠️ ' + (e.message || 'No se pudo subir.'); }
+    ev.target.value = '';
+  };
+  await pintarLista();
+  // probar con un alumno del curso
+  const sel = prueba.querySelector('select');
+  try { for (const a of (await api.alumnos()).filter(x => x.rol === 'alumno' && x.matriculado)) sel.append(h(`<option value="${esc(a.id)}">${esc(a.nombre || a.id)}</option>`)); } catch {}
+  sel.onchange = async () => {
+    const out = prueba.querySelector('.res'); if (!sel.value) { out.innerHTML = ''; return; }
+    out.innerHTML = '<p class="cargando">Calculando…</p>';
+    try {
+      const [ints, evs, lect] = await Promise.all([api.intentosDe(sel.value), api.eventosDe(sel.value), api.lecturasDe(sel.value)]);
+      const { m } = await cargarModelo(ints, evs);
+      const leidos = leidosDe(lect);
+      const filas = libros.map(b => ({ b, ...coberturaLibro(b, m.conocidos) })).sort((a, c) => a.frac - c.frac);
+      const ok = librosElegibles(libros.filter(b => b.publicado), lect, m.conocidos);
+      out.innerHTML = '';
+      out.append(h(`<p class="sub">Conoce ${[...m.conocidos].filter(x => /^V/.test(x)).length.toLocaleString('es')} palabras del curso.</p>`));
+      out.append(ok.length ? tarjetaLibros(ok) : h(`<p class="instr">Por ahora no le aparecería ningún libro.</p>`));
+      const t = h(`<table class="tabla-libros"><thead><tr><th>Libro</th><th>Desconocidas</th><th>¿Le aparece?</th><th>Palabras que le faltan (más frecuentes)</th></tr></thead><tbody></tbody></table>`);
+      for (const x of filas) {
+        const motivo = leidos.has(x.b.id) ? 'No: ya lo leyó' : !x.total ? 'No: sin vocabulario' : x.frac > BIBLIOTECA.maxDesconocidas ? 'No: demasiadas' : !x.b.publicado ? 'Sí, cuando lo marques «listo»' : 'Sí';
+        t.querySelector('tbody').append(h(`<tr><td dir="auto">${esc(x.b.titulo)}</td><td>${(Math.round(x.frac * 1000) / 10).toLocaleString('es')} %</td><td>${esc(motivo)}</td><td dir="auto">${esc(x.faltan.slice(0, 12).map(([l, n, fuera]) => `${l}${fuera ? '*' : ''} (${n})`).join(', '))}</td></tr>`));
+      }
+      if (filas.length) out.append(t, h(`<p class="sub">* palabra que el curso todavía no tiene en su vocabulario.</p>`));
+    } catch (e) { out.innerHTML = `<p class="error">No se pudo calcular: ${esc(e.message || e)}</p>`; }
+  };
 }
 
 // ---------------------------------------------------------------- panel docente
@@ -3131,6 +3287,8 @@ async function router() {
     if (r === 'e' && p) return await vEscenario(p);
     if (r === 'x' && p) return await vEjercicio(p);
     if (r === 'docente') return await vDocente(p || 'alumnos');
+    if (r === 'biblioteca') return await vBiblioteca();
+    if (r === 'libro' && p) return await vLibro(decodeURIComponent(p));
     return await vInicio();
   } catch (e) {
     console.error(e);
