@@ -25,7 +25,7 @@ export const MARCA = 'Abecé';
 //   formas, ubicacion: archivos propios del curso (formas de palabras y banco de la prueba de ubicación)
 //   nivelesALaVenta: niveles que ya se pueden comprar; los demás aparecen como «próximamente»
 //   idioma:          todo lo propio del idioma; no hay valores por defecto de otro idioma
-//                    (direccion: 'rtl' para idiomas que se escriben de derecha a izquierda, como el árabe)
+//                    (direccion: 'rtl' para idiomas que se escriben de derecha a izquierda, como el árabe y el hebreo)
 // Para agregar un curso: una fila en la tabla «cursos» de Supabase (id, nombre, nombre_curso, voz) y un bloque aquí con el mismo id.
 export const CURSOS = {
   ru: {
@@ -237,6 +237,49 @@ export const CURSOS = {
       primerasLecciones: [],       // [título, qué aprende] de las primeras lecciones, para la página pública
       finPrueba: '¡Ya dices tus primeras frases en turco!',
       ejemploAcento: '',           // el turco no marca el acento tónico
+    },
+  },
+  he: {
+    activo: false,                 // en preparación: solo lo ve la docente (no aparece en la página pública ni en el menú del alumno)
+    nombreCurso: 'Hebreo desde cero',
+    slug: 'hebreo',
+    carpetaMedios: 'he/',
+    formas: 'he/formas.json',
+    ubicacion: 'he/ubicacion.json',
+    nivelesALaVenta: [],
+    idioma: {
+      codigo: 'he',                // código ISO
+      voz: 'he-IL',                // voz del dispositivo (hebreo de Israel)
+      transcripcion: 'heb',        // código de idioma para ElevenLabs (transcripción de clases)
+      nombre: 'hebreo',            // «escribe en hebreo», «nivel A1 de hebreo»
+      adjetivoF: 'hebrea',         // «voz hebrea», «letras hebreas»
+      nombreSistema: 'Hebreo',     // nombre del idioma en los menús de Android, iPhone y Mac
+      nombreNativo: 'עברית',       // nombre del idioma en Windows
+      direccion: 'rtl',            // se escribe de derecha a izquierda: cada línea en hebreo se alinea a la derecha
+      letras: 'א-ת\u05B0-\u05C7\u05F3\u05F4',   // letras hebreas (א…ת, con finales), signos de vocal (niqud) y géresh / guershayim
+      alfabetoPropio: true,        // alfabeto distinto del español: lección de letras, teclado en pantalla y guía de teclado
+      alfabeto: [],                // grupos del alfabeto [ejercicio, letras]: se llenan al crear los ejercicios «Letra nueva»
+      teclado: ['קראטוןםפ', 'שדגכעיחלךף', 'זסבהנמצתץ'],   // teclado hebreo estándar de Israel (filas)
+      cursiva: false,              // la letra cursiva hebrea se enseña aparte, más adelante
+      // al corregir y buscar palabras: niqud (puntos vocálicos, daguesh y puntos de ש) opcional; maqaf = guion; géresh y guershayim = apóstrofo y comillas
+      equivalencias: [...'\u05B0\u05B1\u05B2\u05B3\u05B4\u05B5\u05B6\u05B7\u05B8\u05B9\u05BA\u05BB\u05BC\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7'].map(c => [c, ''])
+        .concat([['\u05BE', '-'], ['\u05F3', "'"], ['\u05F4', '"']]),
+      saludo: 'שלום',              // «שלום, Ana!» en el inicio
+      bienvenidaNativa: 'ברוכים הבאים',
+      felicitacion: 'כל הכבוד!',
+      vamos: 'יאללה!',
+      pruebaVoz: 'שלום!',          // frase para probar la voz del dispositivo
+      sobreMi: 'ספר לי על עצמך',   // título del texto de la prueba de ubicación
+      escribeAqui: 'כתוב כאן…',
+      examenOficial: '',           // examen oficial de referencia; vacío por ahora
+      leccionesPrueba: ['E01'],    // se ajusta al crear las lecciones A1
+      leccionesInicio: ['E01'],
+      heroe: 'Aprende hebreo desde cero, a tu ritmo',
+      publico: 'Curso para hispanohablantes',
+      pruebaIncluye: 'Primera lección completa',   // se precisa al crear las lecciones A1
+      primerasLecciones: [],       // [título, qué aprende] de las primeras lecciones, para la página pública
+      finPrueba: '¡Ya lees tus primeras palabras en hebreo!',
+      ejemploAcento: '',           // el hebreo escrito no marca el acento tónico
     },
   },
 };
