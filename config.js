@@ -282,4 +282,44 @@ export const CURSOS = {
       ejemploAcento: '',           // el hebreo escrito no marca el acento tónico
     },
   },
+  it: {
+    activo: false,                 // en preparación: solo lo ve la docente (no aparece en la página pública ni en el menú del alumno)
+    nombreCurso: 'Italiano desde cero',
+    slug: 'italiano',
+    carpetaMedios: 'it/',
+    formas: 'it/formas.json',
+    ubicacion: 'it/ubicacion.json',
+    nivelesALaVenta: [],
+    idioma: {
+      codigo: 'it',                // código ISO
+      voz: 'it-IT',                // voz del dispositivo (italiano de Italia)
+      transcripcion: 'ita',        // código de idioma para ElevenLabs (transcripción de clases)
+      nombre: 'italiano',          // «escribe en italiano», «nivel A1 de italiano»
+      adjetivoF: 'italiana',       // «voz italiana»
+      nombreSistema: 'Italiano',   // nombre del idioma en los menús de Android, iPhone y Mac
+      nombreNativo: 'Italiano',    // nombre del idioma en Windows
+      letras: "a-zàèéìíîòóùú'",    // alfabeto latino con vocales acentuadas; el apóstrofo une l'amico, c'è
+      alfabetoPropio: false,       // mismo alfabeto que el español: sin lección de letras
+      alfabeto: [],
+      teclado: ['àèéìòù'],         // fila de vocales acentuadas en pantalla para quien no tiene teclado italiano
+      cursiva: false,
+      equivalencias: [],           // al corregir, las tildes ya son opcionales (perche = perché) y el apóstrofo se ignora
+      saludo: 'Ciao',              // «Ciao, Ana!» en el inicio
+      bienvenidaNativa: 'Benvenuto',
+      felicitacion: 'Complimenti!',
+      vamos: 'Andiamo!',
+      pruebaVoz: 'Ciao!',          // frase para probar la voz del dispositivo
+      sobreMi: 'Parlami di te',    // título del texto de la prueba de ubicación
+      escribeAqui: 'Scrivi qui…',
+      examenOficial: 'CILS',       // examen oficial de referencia (también CELI); el certificado de la plataforma no lo reemplaza
+      leccionesPrueba: ['E01'],    // se ajusta al crear las lecciones A1
+      leccionesInicio: ['E01'],
+      heroe: 'Aprende italiano desde cero, a tu ritmo',
+      publico: 'Curso para hispanohablantes',
+      pruebaIncluye: 'Primera lección completa',   // se precisa al crear las lecciones A1
+      primerasLecciones: [],       // [título, qué aprende] de las primeras lecciones, para la página pública
+      finPrueba: '¡Ya dices tus primeras frases en italiano!',
+      ejemploAcento: '',           // el italiano solo marca el acento en la vocal final (città, perché)
+    },
+  },
 };
