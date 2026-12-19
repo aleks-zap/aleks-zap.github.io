@@ -199,7 +199,8 @@ export const CURSOS = {
       direccion: 'rtl',            // se escribe de derecha a izquierda: cada línea en árabe se alinea a la derecha
       letras: 'ء-يً-ْٰٱ',          // letras árabes (ء…ي) y signos de vocal (harakat) para reconocer sus palabras
       alfabetoPropio: true,        // alfabeto distinto del español: lección de letras, teclado en pantalla y guía de teclado
-      alfabeto: [],                // grupos del alfabeto [ejercicio, letras]: se llenan al crear los ejercicios «Letra nueva»
+      // grupos del alfabeto [primer ejercicio «Letra nueva» del grupo, letras], según las lecciones 2–7 del manual reescrito
+      alfabeto: [['EJ0031', 'بتثدذرز'], ['EJ0074', 'سشنملك'], ['EJ0112', 'فقجخوي'], ['EJ0149', 'ءه'], ['EJ0189', 'حعغ'], ['EJ0231', 'طظصضة']],
       teclado: ['ضصثقفغعهخحجد', 'شسيبلاتنمكط', 'ذئءؤرىةوزظأإآ'],   // teclado árabe estándar (filas)
       cursiva: false,              // el árabe no tiene cursiva aparte: su letra ya es ligada
       // al corregir y buscar palabras: vocales cortas (harakat) opcionales y alif con hamza igual a alif
