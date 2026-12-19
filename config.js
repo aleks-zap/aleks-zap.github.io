@@ -198,4 +198,45 @@ export const CURSOS = {
       ejemploAcento: '',           // el árabe no marca el acento tónico
     },
   },
+  tr: {
+    activo: false,                 // en preparación: solo lo ve la docente (no aparece en la página pública ni en el menú del alumno)
+    nombreCurso: 'Turco desde cero',
+    slug: 'turco',
+    carpetaMedios: 'tr/',
+    formas: 'tr/formas.json',
+    ubicacion: 'tr/ubicacion.json',
+    nivelesALaVenta: [],
+    idioma: {
+      codigo: 'tr',                // código ISO
+      voz: 'tr-TR',                // voz del dispositivo (turco de Turquía)
+      transcripcion: 'tur',        // código de idioma para ElevenLabs (transcripción de clases)
+      nombre: 'turco',             // «escribe en turco», «nivel A1 de turco»
+      adjetivoF: 'turca',          // «voz turca», «letras turcas»
+      nombreSistema: 'Turco',      // nombre del idioma en los menús de Android, iPhone y Mac
+      nombreNativo: 'Türkçe',      // nombre del idioma en Windows
+      letras: 'a-zçğıöşüâîû',      // alfabeto latino con letras turcas (ç ğ ı ö ş ü) y circunflejo de préstamos (â î û)
+      alfabetoPropio: false,       // alfabeto latino: sin lección de letras
+      alfabeto: [],
+      teclado: ['çğıöşüâ'],        // fila de letras turcas en pantalla para quien no tiene teclado turco (I mayúscula = ı; İ se escribe I)
+      cursiva: false,
+      // al corregir y buscar palabras: el punto de İ (se pierde al pasar a minúscula) y ı = i; ç ğ ö ş ü ya se aceptan sin signo
+      equivalencias: [['\u0307', ''], ['ı', 'i']],
+      saludo: 'Merhaba',           // «Merhaba, Ana!» en el inicio
+      bienvenidaNativa: 'Hoş geldin',
+      felicitacion: 'Tebrikler!',
+      vamos: 'Haydi!',
+      pruebaVoz: 'Merhaba!',       // frase para probar la voz del dispositivo
+      sobreMi: 'Bana kendinden bahset',   // título del texto de la prueba de ubicación
+      escribeAqui: 'Buraya yaz…',
+      examenOficial: '',           // examen oficial de referencia; vacío por ahora
+      leccionesPrueba: ['E01'],    // se ajusta al crear las lecciones A1
+      leccionesInicio: ['E01'],
+      heroe: 'Aprende turco desde cero, a tu ritmo',
+      publico: 'Curso para hispanohablantes',
+      pruebaIncluye: 'Primera lección completa',   // se precisa al crear las lecciones A1
+      primerasLecciones: [],       // [título, qué aprende] de las primeras lecciones, para la página pública
+      finPrueba: '¡Ya dices tus primeras frases en turco!',
+      ejemploAcento: '',           // el turco no marca el acento tónico
+    },
+  },
 };
