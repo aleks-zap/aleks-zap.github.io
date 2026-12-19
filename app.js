@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_KEY, PRECIOS, CURSOS, SUSCRIPCION, MARCA, BIBLIOTECA as BIBLIOTECA0 } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, PRECIOS, CURSOS, SUSCRIPCION, MARCA, BIBLIOTECA as BIBLIOTECA0, TRACKS as TRACKS0 } from './config.js';
 import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, resumenPalabras, proyeccion, textoProyeccion, seleccionActiva, sortearPreguntas, itemDeRef, ORALES, HABILIDADES, HABILIDAD, EJ_REPASO, EJ_UBICACION, palabrasEnTexto, fechaLocal, configurarIdioma, PALABRAS_POR_TARJETA } from './motor.js';
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-19c';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-19d';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -26,6 +26,39 @@ function cambiarCurso(c) {
 const enlaceCurso = c => `${location.pathname}?curso=${encodeURIComponent(CURSOS[c].slug || c)}`;
 const MARCA_APP = MARCA || 'Abecé';
 const BIBLIOTECA = { alumnos: false, maxDesconocidas: 0.02, portadasMax: 4, ...(BIBLIOTECA0 || {}) };
+// Tracks por área (config.js → TRACKS): vacío en la columna «track» = general
+const TRACKS = { alumnos: false, desdeNivel: 'B1', lista: {}, ...(TRACKS0 || {}) };
+const NIV_TR = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+const nivI = n => Math.max(0, NIV_TR.indexOf(n || 'A1'));
+const DESDE_TR = nivI(TRACKS.desdeNivel || 'B1');
+const trackDe = x => String(x?.track ?? '').trim().toLowerCase() || null;
+const trackAlumno = p => { const t = trackDe(p); return t && t !== 'general' ? t : null; };   // null = general (o todavía no eligió)
+const nombreTrack = t => !t || t === 'general' ? 'General' : TRACKS.lista?.[t] || t.charAt(0).toUpperCase() + t.slice(1);
+// tracks especializados con lecciones en este curso desde «desdeNivel»
+const tracksDisponibles = escenarios => [...new Set(escenarios.filter(s => trackDe(s) && nivI(s.nivel) >= DESDE_TR).map(trackDe))]
+  .sort((a, b) => (Object.keys(TRACKS.lista || {}).indexOf(a) + 1 || 99) - (Object.keys(TRACKS.lista || {}).indexOf(b) + 1 || 99));
+const listaTr = s => String(s || '').split(/[;,]/).map(x => x.trim()).filter(Boolean);
+// lecciones y ejercicios que sigue un alumno según su track. General: todo lo que no tiene track.
+// Track X: desde «desdeNivel», las lecciones de X y, del general, solo las que enseñan alguna regla que X no cubre en ese nivel
+// (si X aún no tiene lecciones en un nivel, ese nivel va completo con el general). Antes de «desdeNivel», siempre el general.
+function porTrack(escenarios, ejercicios, track) {
+  const reglasEsc = new Map();
+  for (const e of ejercicios) if (e.escenario) { if (!reglasEsc.has(e.escenario)) reglasEsc.set(e.escenario, new Set()); listaTr(e.gramatica_objetivo).forEach(g => reglasEsc.get(e.escenario).add(g)); }
+  const reglasDe = s => new Set([...listaTr(s.gramatica_foco), ...(reglasEsc.get(s.id) || [])]);
+  const cubre = new Map();                                    // nivel → reglas que enseña el track
+  if (track) for (const s of escenarios) if (trackDe(s) === track && nivI(s.nivel) >= DESDE_TR) {
+    const n = nivI(s.nivel); if (!cubre.has(n)) cubre.set(n, new Set()); reglasDe(s).forEach(g => cubre.get(n).add(g));
+  }
+  const esc = escenarios.filter(s => {
+    const t = trackDe(s), n = nivI(s.nivel);
+    if (t) return t === track && n >= DESDE_TR;
+    if (!track || n < DESDE_TR || !cubre.has(n)) return true;
+    return [...reglasDe(s)].some(g => !cubre.get(n).has(g));
+  });
+  const ids = new Set(esc.map(s => s.id));
+  const ejs = ejercicios.filter(e => e.escenario ? ids.has(e.escenario) : !trackDe(e) || trackDe(e) === track);
+  return { escenarios: esc, ejercicios: ejs };
+}
 // cabecera: «Abecé» y, dentro de un curso, el idioma al lado; la página pública muestra solo la marca
 function marca(sub = IDIOMA0.nombreSistema) {
   const mk = document.querySelector('.marca'); if (mk) mk.innerHTML = `${String(MARCA_APP).replace(/</g,'')} <span>${String(sub || '').replace(/</g,'')}</span>`;
@@ -80,12 +113,12 @@ async function crearSupabase() {
   const C = CURSO;
   const CONT = new Set(['gramatica', 'pronunciacion', 'vocabulario', 'escenarios', 'materiales', 'ejercicios', 'laminas']);   // contenido propio de cada curso
   const ruta = p => MEDIOS + p;                          // archivos del curso en Storage → materiales
-  const MAT = ['plan', 'plan_nivel', 'plan_hasta', 'orales_zoom'];   // datos de la matrícula (por curso), no del perfil
+  const MAT = ['plan', 'plan_nivel', 'plan_hasta', 'orales_zoom', 'track'];   // datos de la matrícula (por curso), no del perfil
   // Supabase entrega como máximo 1000 filas por consulta: todo lo que puede pasar de eso se lee en páginas
   // (sin esto, con más de 1000 ejercicios faltaban los más nuevos —EJ1134 en adelante— y la lección se daba por terminada)
   const todo = async (hacer, orden = 'id') => { const out = []; for (let i = 0; ; i += 1000) { const r = ok(await hacer().order(orden).range(i, i + 999)); out.push(...r); if (r.length < 1000) break; } return out; };
   const conMatricula = (p, ms) => { const m = (ms || []).find(x => x.curso === C); return { ...p, matriculas: ms || [], matriculado: !!m,
-    plan: m?.plan ?? null, plan_nivel: m?.plan_nivel ?? null, plan_hasta: m?.plan_hasta ?? null, orales_zoom: !!m?.orales_zoom }; };
+    plan: m?.plan ?? null, plan_nivel: m?.plan_nivel ?? null, plan_hasta: m?.plan_hasta ?? null, orales_zoom: !!m?.orales_zoom, track: m?.track ?? null }; };
   return {
     async sesion() { return (await sb.auth.getSession()).data.session; },
     async login(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
@@ -147,6 +180,7 @@ async function crearSupabase() {
       return conMatricula(ok(p), ok(ms));
     },
     async inscribirme() { ok(await sb.rpc('inscribirme', { p_curso: C })); },
+    async elegirTrack(track) { ok(await sb.rpc('elegir_mi_track', { p_curso: C, p_track: track })); },   // SQL de tracks (tracks/agregar-tracks.sql)
     async resumenCursos() {                                  // panel docente: todos los cursos juntos
       const desde = new Date(Date.now() - 7 * 864e5).toISOString();
       const [ms, it, pend] = await Promise.all([sb.from('matriculas').select('usuario,curso,plan'), todo(() => sb.from('intentos').select('id,curso,alumno_id').gte('creado_en', desde)).then(data => ({ data })),
@@ -269,7 +303,7 @@ async function crearDemo() {
     async verificar(c) { return c.trim().toUpperCase() === 'RU-A1-DEMO42' ? { nombre: 'Alumno de prueba', nivel: 'A1', emitido_en: '2026-11-17' } : null; },
     async libros() { return []; }, async libro() { throw new Error('En la demo no hay libros.'); }, async guardarLibro() {}, async publicarLibro() {},
     async misLecturas() { return []; }, async lecturasDe() { return []; }, async guardarLectura() {},
-    async inscribirme() {}, async resumenCursos() { return { matriculas: [{ usuario: 'a', curso: 'ru', plan: 'plataforma' }, { usuario: 'b', curso: 'ru', plan: 'prueba' }, { usuario: 'a', curso: 'en', plan: 'prueba' }], intentos: [{ curso: 'ru', alumno_id: 'a' }, { curso: 'ru', alumno_id: 'a' }], pendientes: [] }; },
+    async inscribirme() {}, async elegirTrack() {}, async resumenCursos() { return { matriculas: [{ usuario: 'a', curso: 'ru', plan: 'plataforma' }, { usuario: 'b', curso: 'ru', plan: 'prueba' }, { usuario: 'a', curso: 'en', plan: 'prueba' }], intentos: [{ curso: 'ru', alumno_id: 'a' }, { curso: 'ru', alumno_id: 'a' }], pendientes: [] }; },
     async perfil() { return { id: 'demo', matriculado: true, matriculas: Object.keys(CURSOS).map(curso => ({ curso, plan: 'completo' })), plan: new URLSearchParams(location.search).get('plan') || 'completo', nombre: 'Alumno de prueba', rol: new URLSearchParams(location.search).get('demo') === 'docente' ? 'docente' : 'alumno', orales_zoom: new URLSearchParams(location.search).has('zoom'), plan_nivel: new URLSearchParams(location.search).get('nivel') || 'A1' }; },
     async todosEscenarios() { return d.escenarios; },
     async ejerciciosLigeros() { return d.ejercicios; },
@@ -948,22 +982,24 @@ async function progreso() {
   return hechos;
 }
 
-async function cargarModelo(intentos, eventos, oralesZoom = false) {
-  const [escenarios, ejercicios, tipos, temas, reglas, voc, formas] = await Promise.all([api.todosEscenarios(), api.ejerciciosLigeros(), api.tipos(), api.temas(),
+async function cargarModelo(intentos, eventos, oralesZoom = false, quien = perfil) {
+  const [escenarios, ejercicios0, tipos, temas, reglas, voc, formas] = await Promise.all([api.todosEscenarios(), api.ejerciciosLigeros(), api.tipos(), api.temas(),
     reglasCache || api.reglas(), vocabCache || api.vocabUso(), formasCache || fetch(CUR.formas || 'formas.json').then(r => r.ok ? r.json() : { f: {}, m: {} }).catch(() => ({ f: {}, m: {} }))]);
-  reglasCache = reglas; vocabCache = voc; formasCache = formas; registrarAudios(ejercicios);
+  reglasCache = reglas; vocabCache = voc; formasCache = formas; registrarAudios(ejercicios0);
   const ia = perfil?.rol === 'docente' ? false : await iaActiva();
   const vocab = Object.fromEntries(voc.map(v => [v.id, v]));
+  // track por área: el alumno sigue solo su camino (la docente ve todos). «escenarios» que se devuelve es la lista completa, como antes
+  const { escenarios: escT, ejercicios } = quien?.rol === 'docente' ? { escenarios, ejercicios: ejercicios0 } : porTrack(escenarios, ejercicios0, trackAlumno(quien));
   if (enPrueba()) {                                                        // prueba gratis: solo las primeras lecciones
-    const esc0 = escenarios.filter(s => LECCIONES_PRUEBA.includes(s.id));
+    const esc0 = escT.filter(s => LECCIONES_PRUEBA.includes(s.id));
     const ej0 = ejercicios.filter(e => LECCIONES_PRUEBA.includes(e.escenario));
     return { m: prepararModelo({ escenarios: esc0, ejercicios: ej0, tipos, intentos, eventos, reglas, temas, formas, vocab, oralesZoom, iaActiva: ia }), escenarios, vocab };
   }
   if (perfil?.rol !== 'docente' && PLANES_UN_NIVEL.includes(perfil?.plan) && perfil.plan_nivel) {      // compra de un nivel: solo las lecciones de ese nivel, para siempre
-    const escN = escenarios.filter(x => (x.nivel || 'A1') === perfil.plan_nivel), ids = new Set(escN.map(x => x.id));
+    const escN = escT.filter(x => (x.nivel || 'A1') === perfil.plan_nivel), ids = new Set(escN.map(x => x.id));
     return { m: prepararModelo({ escenarios: escN, ejercicios: ejercicios.filter(e => ids.has(e.escenario)), tipos, intentos, eventos, reglas, temas, formas, vocab, oralesZoom, iaActiva: ia }), escenarios, vocab };
   }
-  return { m: prepararModelo({ escenarios, ejercicios, tipos, intentos, eventos, reglas, temas, formas, vocab, oralesZoom, iaActiva: ia }), escenarios, vocab };
+  return { m: prepararModelo({ escenarios: escT, ejercicios, tipos, intentos, eventos, reglas, temas, formas, vocab, oralesZoom, iaActiva: ia }), escenarios, vocab };
 }
 
 // Modo ejercicio: tras empezar, las tareas siguen una tras otra hasta que el alumno sale o recarga la página
@@ -1031,6 +1067,31 @@ function bienvenida(seguir) {
 }
 const pideTeclado = (c, tipoEj) => !!IDIOMA.teclado && ((c.items || []).some(it => it.tipo === 'input' && (it.answers || []).some(a => RE_IDIOMA.test(a))) || (c.tipo === 'abierta' && !ORALES.has(tipoEj)));
 
+// ¿Le toca elegir track? Solo con TRACKS.alumnos, si aún no eligió, si su nivel ya es «desdeNivel» o más y si el curso tiene tracks
+function debeElegirTrack(m, escenarios) {
+  if (!TRACKS.alumnos || !perfil || perfil.rol === 'docente' || enPrueba() || trackDe(perfil)) return false;
+  if (!tracksDisponibles(escenarios).length) return false;
+  const pr = proyeccion(m), n = Math.max(nivI(pr.nivel || pr.siguiente || pr.logrado), PLANES_UN_NIVEL.includes(perfil.plan) ? nivI(perfil.plan_nivel) : 0);
+  return n >= DESDE_TR;
+}
+function opcionesTrack(lista, actual, alGuardar) {
+  const el = h(`<div class="lista"></div>`);
+  for (const t of ['general', ...lista]) {
+    const b = h(`<button type="button" class="fila" style="width:100%;text-align:left${(actual || 'general') === t ? ';outline:2px solid currentColor' : ''}"><div class="txt"><b>${esc(nombreTrack(t))}</b>
+      <small>${t === 'general' ? 'Vocabulario y gramática generales del nivel, como piden los estándares.' : `Todo lo que piden los estándares del nivel, con el vocabulario y las situaciones de ${esc(nombreTrack(t).toLowerCase())}.`}</small></div></button>`);
+    b.onclick = async () => { el.querySelectorAll('button').forEach(x => x.disabled = true); try { await api.elegirTrack(t); perfil.track = t; alGuardar(t); } catch (e) { el.querySelectorAll('button').forEach(x => x.disabled = false); er.textContent = 'No se pudo guardar: ' + (e.message || e); } };
+    el.append(b);
+  }
+  const er = h(`<p class="error"></p>`); el.append(er);
+  return el;
+}
+function elegirTrack(lista, seguir) {
+  $app.innerHTML = `<div class="tarjeta guia"><h1 style="margin-top:0">Elige tu camino desde ${esc(TRACKS.desdeNivel)}</h1>
+    <p>Desde este nivel puedes seguir el curso general o uno enfocado en tu área. En cualquiera aprendes todo lo que pide el nivel; cambia el vocabulario y las situaciones de las lecciones.</p>
+    <p class="sub">Puedes cambiarlo después en «Mi cuenta».</p></div>`;
+  $app.querySelector('.tarjeta').append(opcionesTrack(lista, null, () => seguir()));
+}
+
 async function vInicio() {
   nav('inicio');
   $app.innerHTML = `<p class="cargando">Preparando tu próxima tarea…</p>`;
@@ -1059,7 +1120,7 @@ async function vInicio() {
       l.innerHTML = '';
       for (const s0 of porNivel.get(nivSel) || []) {
         const r = pan.porLeccion.get(s0.id);
-        l.append(h(`<a class="fila" href="#/e/${s0.id}"><div class="txt"><b>${esc(s0.id)} · ${esc(s0.nombre)}</b><small>${esc(s0.nivel || '')} · ${r.orden.length} ejercicios${r.practica.length ? ` · ${r.practica.length} de práctica adicional` : ''}</small></div></a>`));
+        l.append(h(`<a class="fila" href="#/e/${s0.id}"><div class="txt"><b>${esc(s0.id)} · ${esc(s0.nombre)}</b><small>${esc(s0.nivel || '')}${trackDe(s0) ? ' · track ' + esc(nombreTrack(trackDe(s0))) : ''} · ${r.orden.length} ejercicios${r.practica.length ? ` · ${r.practica.length} de práctica adicional` : ''}</small></div></a>`));
       }
       if (pan.sinLeccion.length) l.append(h(`<a class="fila" href="#/e/_practica"><div class="txt"><b>Práctica sin lección asignada</b><small>${pan.sinLeccion.length} ejercicios cuya regla todavía no se enseña en ninguna lección (todos los niveles)</small></div></a>`));
     };
@@ -1073,6 +1134,7 @@ async function vInicio() {
   const ubic = necesitaUbicacion(m, intentos, eventos);
   if (ubic === 'preguntar') return preguntaUbicacion();
   if (m.alertaUbicacion) await avisarMalaUbicacion(m);
+  if (debeElegirTrack(m, escenarios)) return elegirTrack(tracksDisponibles(escenarios), vInicio);   // llega a B1 (o más): general o track por área
   let est = estadoAlumno(m), sig = siguienteTarea(m);
   if (sig.tipo === 'iniciar') {                       // primer escenario: se fija sin preguntar
     await api.registrar('escenario', [sig.escenario.id]); return vInicio();
@@ -1904,11 +1966,11 @@ const TABLAS = { habilidades: 'habilidades', gramatica: 'gramatica', pronunciaci
 const COLS = {
   habilidades: ['id','nombre','descripcion','como_se_mide','estandar_a1','estandar_a2','estandar_b1','estandar_b2','estandar_c1'],
   gramatica: ['id','nombre','nivel','descripcion','prerrequisitos','ejemplo','explicacion'], pronunciacion: ['id','nombre','nivel','descripcion','prerrequisitos','ejemplo','explicacion','disparadores'],
-  vocabulario: ['id','lema','traduccion','categoria','nivel','escenarios','temas','uso','regimen'], temas: ['id','nombre'],
-  escenarios: ['id','nombre','nivel','temas','orden','objetivo_comunicativo','gramatica_foco','pronunciacion_foco'],
-  materiales: ['id','titulo','tipo','fuente','inicio','fin','nivel','escenarios','temas','gramatica_presente','transcripcion','licencia','origen','revisado','funcion'],
+  vocabulario: ['id','lema','traduccion','categoria','nivel','escenarios','temas','uso','regimen','track'], temas: ['id','nombre'],
+  escenarios: ['id','nombre','nivel','temas','orden','objetivo_comunicativo','gramatica_foco','pronunciacion_foco','track'],
+  materiales: ['id','titulo','tipo','fuente','inicio','fin','nivel','escenarios','temas','gramatica_presente','transcripcion','licencia','origen','revisado','funcion','track'],
   tipos_ejercicio: ['id','nombre','descripcion','habilidades_principales','habilidades_secundarias','material','tipos_material_compatibles','generable_ia','equivalente_h5p','nivel_minimo'],
-  ejercicios: ['id','tipo_ejercicio','material','escenario','gramatica_objetivo','vocabulario_objetivo','titulo','categoria','instrucciones','contenido','prerrequisitos','orden'],
+  ejercicios: ['id','tipo_ejercicio','material','escenario','gramatica_objetivo','vocabulario_objetivo','titulo','categoria','instrucciones','contenido','prerrequisitos','orden','track'],
   laminas: ['id','titulo','tema','nivel','imagen','puntos'],
 };
 const ORDEN_IMPORT = ['habilidades','gramatica','pronunciacion','temas','vocabulario','escenarios','tipos_ejercicio','materiales','ejercicios','laminas'];
@@ -1958,7 +2020,7 @@ async function tAlumnos(el) {
     const f = h(`<a class="fila" href="#/docente/alumno-${p.id}"><div class="txt"><b>${esc(p.nombre || '(sin nombre)')}</b> ${chips(p)}<small>calculando…</small></div></a>`);
     lista.append(f);
     Promise.all([api.intentosDe(p.id), api.eventosDe(p.id)]).then(async ([ints, evs]) => {
-      const { m } = await cargarModelo(ints, evs, !!p.orales_zoom);
+      const { m } = await cargarModelo(ints, evs, !!p.orales_zoom, p);
       const zoom = [...m.zoomPend].filter(id => !m.zoomOk.has(id)).length;
       f.querySelector('small').textContent = textoProyeccion(proyeccion(m), { alumno: false }) + (p.orales_zoom ? ` · ${zoom} ${zoom === 1 ? 'ejercicio oral' : 'ejercicios orales'} para Zoom` : '');
     }).catch(() => { f.querySelector('small').textContent = ''; });
@@ -1973,7 +2035,7 @@ async function tAlumnos(el) {
 async function tAlumno(el, uid) {
   const [ps, ints, gram, evs] = await Promise.all([api.alumnos(), api.intentosDe(uid), api.gramaticaTodas(), api.eventosDe(uid)]);
   const p0 = ps.find(x => x.id === uid) || {};
-  const { m, escenarios } = await cargarModelo(ints, evs, !!p0.orales_zoom);
+  const { m, escenarios } = await cargarModelo(ints, evs, !!p0.orales_zoom, p0);
   const est = estadoAlumno(m);
   const p = ps.find(x => x.id === uid) || {};
   el.append(h(`<div class="migas"><a href="#/docente/alumnos">← Alumnos</a></div>`));
@@ -1997,6 +2059,13 @@ async function tAlumno(el, uid) {
     await api.actualizarPerfil(uid, cambios); pf.querySelector('button').textContent = 'Guardado ✓';
   };
   el.append(pf);
+  {                                                    // track por área (desde B1): la docente puede asignarlo aunque los alumnos todavía no elijan
+    const lista = [...new Set([...tracksDisponibles(escenarios), ...Object.keys(TRACKS.lista || {}), ...(trackAlumno(p) ? [trackAlumno(p)] : [])])];
+    const tf = h(`<div class="campo" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div><label>Track desde ${esc(TRACKS.desdeNivel)}</label><select>${['general', ...lista].map(t => `<option value="${esc(t)}" ${(trackAlumno(p) || 'general') === t ? 'selected' : ''}>${esc(nombreTrack(t))}${t !== 'general' && !tracksDisponibles(escenarios).includes(t) ? ' (sin lecciones aún)' : ''}</option>`).join('')}</select></div>
+      <button class="btn sec" type="button">Guardar track</button><span class="sub">${TRACKS.alumnos ? (trackDe(p) ? '' : 'Todavía no eligió: se le pregunta al llegar a ' + esc(TRACKS.desdeNivel) + '.') : 'En preparación: los alumnos no eligen todavía; lo que asignes aquí sí se aplica (sirve para probar).'}</span></div>`);
+    tf.querySelector('button').onclick = async () => { try { await api.actualizarPerfil(uid, { track: tf.querySelector('select').value }); location.reload(); } catch (e) { tf.querySelector('.sub').textContent = '✗ ' + e.message + ' (¿ejecutaste el SQL de tracks?)'; } };
+    el.append(tf);
+  }
   const rz = h(`<div style="margin:0 0 12px"><button class="btn sec" type="button">Reiniciar progreso del alumno</button> <span class="sub"></span></div>`);
   const [bR, sR] = [rz.querySelector('button'), rz.querySelector('span')]; let paso = 0;
   bR.onclick = async () => {
@@ -2883,6 +2952,12 @@ function vCuenta() {
     if (n1 === a) throw new Error('La contraseña nueva debe ser distinta de la actual.');
     await api.cambiarClave(a, n1); f.reset(); return '✓ Contraseña cambiada.';
   });
+  if (TRACKS.alumnos && perfil?.rol !== 'docente' && !enPrueba()) api.todosEscenarios().then(escs => {
+    const lista = tracksDisponibles(escs); if (!lista.length) return;
+    const c = h(`<div class="tarjeta"><h2 style="margin-top:0">Tu camino desde ${esc(TRACKS.desdeNivel)}</h2><p class="sub">Ahora: <b>${esc(nombreTrack(trackDe(perfil)))}</b>. Tu progreso se conserva si cambias.</p><p class="ok-msg"></p></div>`);
+    c.append(opcionesTrack(lista, trackDe(perfil), t => { c.querySelector('b').textContent = nombreTrack(t); c.querySelector('.ok-msg').textContent = '✓ Guardado.'; }));
+    $app.querySelector('h1').nextElementSibling.after(c);
+  }).catch(() => {});
   const borrar = h(`<div class="tarjeta"><h2 style="margin-top:0">Borrar mi cuenta</h2><p class="sub">Se borran tu cuenta y tu progreso en un máximo de 15 días; te confirmamos por correo. Las facturas se conservan por obligación legal.</p><button class="btn sec" type="button">Pedir que borren mi cuenta</button><p class="ok-msg"></p></div>`);
   let paso = 0; const bB = borrar.querySelector('button');
   bB.onclick = async () => {

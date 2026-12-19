@@ -24,6 +24,22 @@ export const MARCA = 'Abecé';
 //   portadasMax:      cuántas portadas se muestran, como máximo, al terminar una lección
 export const BIBLIOTECA = { alumnos: false, maxDesconocidas: 0.02, portadasMax: 4 };
 
+// Tracks por área, desde B1 (todos los idiomas): el alumno sigue el track general o uno especializado (médicos, periodistas…).
+// Un track especializado cubre lo que piden los estándares del nivel, con lecciones, vocabulario y situaciones del área.
+//   alumnos:    false = ningún alumno elige todavía (en preparación); la docente puede asignar un track a un alumno en su ficha para probarlo
+//   desdeNivel: primer nivel con tracks; antes de él todos siguen el general
+//   lista:      código del track → nombre visible. El código es el valor de la columna «track» (hojas Escenarios, Ejercicios, Vocabulario,
+//               Materiales); vacía = general. Un track se ofrece en un curso solo cuando ya tiene lecciones de ese curso desde «desdeNivel».
+//   Un alumno de un track ve las lecciones de su track y, del general, solo las que enseñan reglas que su track todavía no cubre en ese nivel.
+export const TRACKS = {
+  alumnos: false,
+  desdeNivel: 'B1',
+  lista: {
+    medicina: 'Medicina y salud',
+    periodismo: 'Periodismo y comunicación',
+  },
+};
+
 // Cursos de la plataforma: un solo sitio y una sola cuenta para todos los idiomas.
 // Cada alumno se inscribe en cada curso por separado (tabla «matriculas» en Supabase, SQL 26).
 //   activo:          false = solo lo ve la docente (curso en preparación)
