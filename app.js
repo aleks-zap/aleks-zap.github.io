@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-15b';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-19a';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -40,7 +40,9 @@ if (FALTAN_IDIOMA.length) {
   throw new Error('config.js: faltan datos de IDIOMA: ' + FALTAN_IDIOMA.join(', '));
 }
 // opcionales: sin alfabeto propio, sin teclado, sin cursiva, sin equivalencias
-const IDIOMA = { alfabetoPropio: false, alfabeto: [], teclado: null, cursiva: false, equivalencias: [], examenOficial: '', primerasLecciones: [], ejemploAcento: '', ...IDIOMA0 };
+const IDIOMA = { alfabetoPropio: false, alfabeto: [], teclado: null, cursiva: false, equivalencias: [], examenOficial: '', primerasLecciones: [], ejemploAcento: '', direccion: 'ltr', ...IDIOMA0 };
+// idiomas de derecha a izquierda (árabe): cada párrafo y campo toma la dirección de su primera letra (el español sigue a la izquierda)
+if (IDIOMA.direccion === 'rtl') document.documentElement.classList.add('idioma-rtl');
 configurarIdioma(IDIOMA);
 function esc0(x) { return String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 const RE_IDIOMA = new RegExp(`[${IDIOMA.letras}]`, 'i');                  // ¿el texto tiene letras del idioma? (solo útil si su alfabeto es propio)
@@ -57,7 +59,7 @@ const barajar = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { cons
 function norm(s) {
   return conEquiv(String(s ?? '').toLowerCase()).normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/й/g, 'й')
-    .replace(/[.,!?¡¿«»"“”'’:;()\-–—…\/|]/g, ' ').replace(/\s+/g, ' ').trim();
+    .replace(/[.,!?¡¿«»"“”'’:;()\-–—…\/|،؛؟]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 // й se descompone con NFD (и + breve): la recomponemos antes de quitar diacríticos
 function normRu(s) { return norm(String(s ?? '').replace(/й/g, '\u0001').replace(/Й/g, '\u0001')).replace(/\u0001/g, 'й'); }

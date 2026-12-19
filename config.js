@@ -25,6 +25,7 @@ export const MARCA = 'Abecé';
 //   formas, ubicacion: archivos propios del curso (formas de palabras y banco de la prueba de ubicación)
 //   nivelesALaVenta: niveles que ya se pueden comprar; los demás aparecen como «próximamente»
 //   idioma:          todo lo propio del idioma; no hay valores por defecto de otro idioma
+//                    (direccion: 'rtl' para idiomas que se escriben de derecha a izquierda, como el árabe)
 // Para agregar un curso: una fila en la tabla «cursos» de Supabase (id, nombre, nombre_curso, voz) y un bloque aquí con el mismo id.
 export const CURSOS = {
   ru: {
@@ -152,6 +153,49 @@ export const CURSOS = {
       primerasLecciones: [],       // [título, qué aprende] de las primeras lecciones, para la página pública
       finPrueba: '¡Ya dices tus primeras frases en francés!',
       ejemploAcento: '',           // francés no marca el acento tónico
+    },
+  },
+  ar: {
+    activo: false,                 // en preparación: solo lo ve la docente (no aparece en la página pública ni en el menú del alumno)
+    nombreCurso: 'Árabe desde cero',
+    slug: 'arabe',
+    carpetaMedios: 'ar/',
+    formas: 'ar/formas.json',
+    ubicacion: 'ar/ubicacion.json',
+    nivelesALaVenta: [],
+    idioma: {
+      codigo: 'ar',                // código ISO
+      voz: 'ar-SA',                // voz del dispositivo (árabe estándar moderno)
+      transcripcion: 'ara',        // código de idioma para ElevenLabs (transcripción de clases)
+      nombre: 'árabe',             // «escribe en árabe», «nivel A1 de árabe»
+      adjetivoF: 'árabe',          // «voz árabe», «letras árabes»
+      nombreSistema: 'Árabe',      // nombre del idioma en los menús de Android, iPhone y Mac
+      nombreNativo: 'العربية',     // nombre del idioma en Windows
+      direccion: 'rtl',            // se escribe de derecha a izquierda: cada línea en árabe se alinea a la derecha
+      letras: 'ء-يً-ْٰٱ',          // letras árabes (ء…ي) y signos de vocal (harakat) para reconocer sus palabras
+      alfabetoPropio: true,        // alfabeto distinto del español: lección de letras, teclado en pantalla y guía de teclado
+      alfabeto: [],                // grupos del alfabeto [ejercicio, letras]: se llenan al crear los ejercicios «Letra nueva»
+      teclado: ['ضصثقفغعهخحجد', 'شسيبلاتنمكط', 'ذئءؤرىةوزظأإآ'],   // teclado árabe estándar (filas)
+      cursiva: false,              // el árabe no tiene cursiva aparte: su letra ya es ligada
+      // al corregir y buscar palabras: vocales cortas (harakat) opcionales y alif con hamza igual a alif
+      equivalencias: [['\u064B', ''], ['\u064C', ''], ['\u064D', ''], ['\u064E', ''], ['\u064F', ''], ['\u0650', ''], ['\u0651', ''], ['\u0652', ''], ['\u0640', ''],
+        ['أ', 'ا'], ['إ', 'ا'], ['آ', 'ا'], ['ٱ', 'ا']],
+      saludo: 'مرحبا',             // «مرحبا, Ana!» en el inicio
+      bienvenidaNativa: 'أهلاً وسهلاً',
+      felicitacion: 'مبروك!',
+      vamos: 'هيا بنا!',
+      pruebaVoz: 'مرحبا!',         // frase para probar la voz del dispositivo
+      sobreMi: 'حدّثني عن نفسك',   // título del texto de la prueba de ubicación
+      escribeAqui: 'اكتب هنا…',
+      examenOficial: '',           // examen oficial de referencia; vacío por ahora
+      leccionesPrueba: ['E01'],    // se ajusta al crear las lecciones A1
+      leccionesInicio: ['E01'],
+      heroe: 'Aprende árabe desde cero, a tu ritmo',
+      publico: 'Curso para hispanohablantes',
+      pruebaIncluye: 'Primera lección completa',   // se precisa al crear las lecciones A1
+      primerasLecciones: [],       // [título, qué aprende] de las primeras lecciones, para la página pública
+      finPrueba: '¡Ya lees tus primeras palabras en árabe!',
+      ejemploAcento: '',           // el árabe no marca el acento tónico
     },
   },
 };

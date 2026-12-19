@@ -264,3 +264,6 @@ kbd{border:1px solid var(--linea);border-bottom-width:2px;border-radius:5px;padd
 .opciones-modo{margin-bottom:8px}
 
 #planes,#idiomas{scroll-margin-top:72px}
+/* idiomas de derecha a izquierda (árabe, config.js → direccion: 'rtl'): cada línea toma la dirección de su primera letra */
+.idioma-rtl #app :is(p,li,td,th,label,button,summary,h1,h2,h3,.q,.item,.instr,input,textarea,select){unicode-bidi:plaintext;text-align:start}
+.idioma-rtl #app :is(input[type=text],textarea){font-size:1.15em}
