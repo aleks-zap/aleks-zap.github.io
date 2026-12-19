@@ -329,4 +329,46 @@ export const CURSOS = {
       ejemploAcento: '',           // el italiano solo marca el acento en la vocal final (città, perché)
     },
   },
+  de: {
+    activo: false,                 // en preparación: solo lo ve la docente (no aparece en la página pública ni en el menú del alumno)
+    nombreCurso: 'Alemán desde cero',
+    slug: 'aleman',
+    carpetaMedios: 'de/',
+    formas: 'de/formas.json',
+    ubicacion: 'de/ubicacion.json',
+    nivelesALaVenta: [],
+    idioma: {
+      codigo: 'de',                // código ISO
+      voz: 'de-DE',                // voz del dispositivo (alemán de Alemania)
+      transcripcion: 'deu',        // código de idioma para ElevenLabs (transcripción de clases)
+      nombre: 'alemán',            // «escribe en alemán», «nivel A1 de alemán»
+      adjetivoF: 'alemana',        // «voz alemana», «letras alemanas»
+      nombreSistema: 'Alemán',     // nombre del idioma en los menús de Android, iPhone y Mac
+      nombreNativo: 'Deutsch',     // nombre del idioma en Windows
+      letras: 'a-zäöüß',           // alfabeto latino con diéresis (ä ö ü) y ß
+      alfabetoPropio: false,       // alfabeto latino: sin lección de letras
+      alfabeto: [],
+      teclado: ['äöüß'],           // fila de letras alemanas en pantalla para quien no tiene teclado alemán (con ⇧: Ä Ö Ü; ß en mayúscula da SS)
+      cursiva: false,
+      // al corregir y buscar palabras: ä = ae, ö = oe, ü = ue, ß = ss (así se escribe sin teclado alemán); también la diéresis suelta (a + ¨).
+      // Las mayúsculas no cuentan al corregir: «haus» se acepta por «Haus».
+      equivalencias: [['ä', 'ae'], ['ö', 'oe'], ['ü', 'ue'], ['ß', 'ss'], ['a\u0308', 'ae'], ['o\u0308', 'oe'], ['u\u0308', 'ue']],
+      saludo: 'Hallo',             // «Hallo, Ana!» en el inicio
+      bienvenidaNativa: 'Willkommen',
+      felicitacion: 'Super gemacht!',
+      vamos: 'Los geht\u2019s!',
+      pruebaVoz: 'Hallo!',         // frase para probar la voz del dispositivo
+      sobreMi: 'Erzähl mir von dir',   // título del texto de la prueba de ubicación
+      escribeAqui: 'Hier schreiben…',
+      examenOficial: 'Goethe-Zertifikat',   // examen oficial de referencia (también telc, ÖSD); el certificado de la plataforma no lo reemplaza
+      leccionesPrueba: ['E01'],    // se ajusta al crear las lecciones A1
+      leccionesInicio: ['E01'],
+      heroe: 'Aprende alemán desde cero, a tu ritmo',
+      publico: 'Curso para hispanohablantes',
+      pruebaIncluye: 'Primera lección completa',   // se precisa al crear las lecciones A1
+      primerasLecciones: [],       // [título, qué aprende] de las primeras lecciones, para la página pública
+      finPrueba: '¡Ya dices tus primeras frases en alemán!',
+      ejemploAcento: '',           // el alemán escrito no marca el acento tónico
+    },
+  },
 };
