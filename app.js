@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-19d';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-19e';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -37,6 +37,8 @@ const nombreTrack = t => !t || t === 'general' ? 'General' : TRACKS.lista?.[t] |
 // tracks especializados con lecciones en este curso desde «desdeNivel»
 const tracksDisponibles = escenarios => [...new Set(escenarios.filter(s => trackDe(s) && nivI(s.nivel) >= DESDE_TR).map(trackDe))]
   .sort((a, b) => (Object.keys(TRACKS.lista || {}).indexOf(a) + 1 || 99) - (Object.keys(TRACKS.lista || {}).indexOf(b) + 1 || 99));
+// tracks que se le ofrecen al alumno: curso abierto al público y nivel de las lecciones ya a la venta
+const tracksAbiertos = escenarios => !CUR.activo ? [] : tracksDisponibles(escenarios.filter(s => NIVELES_A_LA_VENTA.includes(s.nivel || 'A1')));
 const listaTr = s => String(s || '').split(/[;,]/).map(x => x.trim()).filter(Boolean);
 // lecciones y ejercicios que sigue un alumno según su track. General: todo lo que no tiene track.
 // Track X: desde «desdeNivel», las lecciones de X y, del general, solo las que enseñan alguna regla que X no cubre en ese nivel
@@ -1070,7 +1072,7 @@ const pideTeclado = (c, tipoEj) => !!IDIOMA.teclado && ((c.items || []).some(it 
 // ¿Le toca elegir track? Solo con TRACKS.alumnos, si aún no eligió, si su nivel ya es «desdeNivel» o más y si el curso tiene tracks
 function debeElegirTrack(m, escenarios) {
   if (!TRACKS.alumnos || !perfil || perfil.rol === 'docente' || enPrueba() || trackDe(perfil)) return false;
-  if (!tracksDisponibles(escenarios).length) return false;
+  if (!tracksAbiertos(escenarios).length) return false;
   const pr = proyeccion(m), n = Math.max(nivI(pr.nivel || pr.siguiente || pr.logrado), PLANES_UN_NIVEL.includes(perfil.plan) ? nivI(perfil.plan_nivel) : 0);
   return n >= DESDE_TR;
 }
@@ -1134,7 +1136,7 @@ async function vInicio() {
   const ubic = necesitaUbicacion(m, intentos, eventos);
   if (ubic === 'preguntar') return preguntaUbicacion();
   if (m.alertaUbicacion) await avisarMalaUbicacion(m);
-  if (debeElegirTrack(m, escenarios)) return elegirTrack(tracksDisponibles(escenarios), vInicio);   // llega a B1 (o más): general o track por área
+  if (debeElegirTrack(m, escenarios)) return elegirTrack(tracksAbiertos(escenarios), vInicio);   // llega a B1 (o más): general o track por área
   let est = estadoAlumno(m), sig = siguienteTarea(m);
   if (sig.tipo === 'iniciar') {                       // primer escenario: se fija sin preguntar
     await api.registrar('escenario', [sig.escenario.id]); return vInicio();
@@ -2062,7 +2064,7 @@ async function tAlumno(el, uid) {
   {                                                    // track por área (desde B1): la docente puede asignarlo aunque los alumnos todavía no elijan
     const lista = [...new Set([...tracksDisponibles(escenarios), ...Object.keys(TRACKS.lista || {}), ...(trackAlumno(p) ? [trackAlumno(p)] : [])])];
     const tf = h(`<div class="campo" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div><label>Track desde ${esc(TRACKS.desdeNivel)}</label><select>${['general', ...lista].map(t => `<option value="${esc(t)}" ${(trackAlumno(p) || 'general') === t ? 'selected' : ''}>${esc(nombreTrack(t))}${t !== 'general' && !tracksDisponibles(escenarios).includes(t) ? ' (sin lecciones aún)' : ''}</option>`).join('')}</select></div>
-      <button class="btn sec" type="button">Guardar track</button><span class="sub">${TRACKS.alumnos ? (trackDe(p) ? '' : 'Todavía no eligió: se le pregunta al llegar a ' + esc(TRACKS.desdeNivel) + '.') : 'En preparación: los alumnos no eligen todavía; lo que asignes aquí sí se aplica (sirve para probar).'}</span></div>`);
+      <button class="btn sec" type="button">Guardar track</button><span class="sub">${TRACKS.alumnos ? (trackDe(p) ? '' : 'Todavía no eligió: se le pregunta al llegar a ' + esc(TRACKS.desdeNivel) + ' si hay tracks en un nivel abierto.') : 'Los alumnos no eligen (TRACKS.alumnos = false); lo que asignes aquí sí se aplica.'}</span></div>`);
     tf.querySelector('button').onclick = async () => { try { await api.actualizarPerfil(uid, { track: tf.querySelector('select').value }); location.reload(); } catch (e) { tf.querySelector('.sub').textContent = '✗ ' + e.message + ' (¿ejecutaste el SQL de tracks?)'; } };
     el.append(tf);
   }
@@ -2953,7 +2955,7 @@ function vCuenta() {
     await api.cambiarClave(a, n1); f.reset(); return '✓ Contraseña cambiada.';
   });
   if (TRACKS.alumnos && perfil?.rol !== 'docente' && !enPrueba()) api.todosEscenarios().then(escs => {
-    const lista = tracksDisponibles(escs); if (!lista.length) return;
+    const lista = tracksAbiertos(escs); if (!lista.length) return;
     const c = h(`<div class="tarjeta"><h2 style="margin-top:0">Tu camino desde ${esc(TRACKS.desdeNivel)}</h2><p class="sub">Ahora: <b>${esc(nombreTrack(trackDe(perfil)))}</b>. Tu progreso se conserva si cambias.</p><p class="ok-msg"></p></div>`);
     c.append(opcionesTrack(lista, trackDe(perfil), t => { c.querySelector('b').textContent = nombreTrack(t); c.querySelector('.ok-msg').textContent = '✓ Guardado.'; }));
     $app.querySelector('h1').nextElementSibling.after(c);
