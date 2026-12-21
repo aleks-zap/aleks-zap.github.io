@@ -1,4 +1,4 @@
-import { SUPABASE_URL, SUPABASE_KEY, PRECIOS, CURSOS, SUSCRIPCION, MARCA, BIBLIOTECA as BIBLIOTECA0, TRACKS as TRACKS0 } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, PRECIOS, CURSOS, SUSCRIPCION, PAGOS, MARCA, BIBLIOTECA as BIBLIOTECA0, TRACKS as TRACKS0 } from './config.js';
 import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, resumenPalabras, proyeccion, textoProyeccion, seleccionActiva, sortearPreguntas, itemDeRef, ORALES, HABILIDADES, HABILIDAD, EJ_REPASO, EJ_UBICACION, palabrasEnTexto, fechaLocal, configurarIdioma, PALABRAS_POR_TARJETA } from './motor.js';
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
@@ -147,6 +147,12 @@ async function crearSupabase() {
     async generarRepaso(datos) { const r = await sb.functions.invoke('corregir', { body: { accion: 'generar', curso: C, ...datos } }); if (r.error) throw r.error; if (!r.data?.items) throw new Error(r.data?.omitido || r.data?.error || 'sin tarea'); return r.data; },
     async evaluarPronunciacion(audio, texto) { const r = await sb.functions.invoke('pronunciacion', { body: { audio, texto, curso: C } }); if (r.error) throw r.error; return r.data; },
     async corregirIA(intento_id) { const r = await sb.functions.invoke('corregir', { body: { intento_id } }); if (r.error) throw r.error; return r.data; },
+    async pago(body) {                                   // Cajita de Payphone: 'crear' (precio calculado en el servidor) y 'confirmar'
+      const r = await sb.functions.invoke('pago', { body });
+      if (r.error) { let m = r.error.message; try { m = (await r.error.context.json()).error || m; } catch {} throw new Error(m); }
+      if (r.data?.error) throw new Error(r.data.error);
+      return r.data;
+    },
     async funcionClase(body) {
       const r = await sb.functions.invoke('clase', { body: { curso: C, ...body } });
       if (r.error) { let m = r.error.message; try { m = (await r.error.context.json()).error || m; } catch {} throw new Error(m); }
@@ -305,6 +311,7 @@ async function crearDemo() {
     async verificar(c) { return c.trim().toUpperCase() === 'RU-A1-DEMO42' ? { nombre: 'Alumno de prueba', nivel: 'A1', emitido_en: '2026-11-17' } : null; },
     async libros() { return []; }, async libro() { throw new Error('En la demo no hay libros.'); }, async guardarLibro() {}, async publicarLibro() {},
     async misLecturas() { return []; }, async lecturasDe() { return []; }, async guardarLectura() {},
+    async pago() { throw new Error('En la demostración no se cobra.'); },
     async inscribirme() {}, async elegirTrack() {}, async resumenCursos() { return { matriculas: [{ usuario: 'a', curso: 'ru', plan: 'plataforma' }, { usuario: 'b', curso: 'ru', plan: 'prueba' }, { usuario: 'a', curso: 'en', plan: 'prueba' }], intentos: [{ curso: 'ru', alumno_id: 'a' }, { curso: 'ru', alumno_id: 'a' }], pendientes: [] }; },
     async perfil() { return { id: 'demo', matriculado: true, matriculas: Object.keys(CURSOS).map(curso => ({ curso, plan: 'completo' })), plan: new URLSearchParams(location.search).get('plan') || 'completo', nombre: 'Alumno de prueba', rol: new URLSearchParams(location.search).get('demo') === 'docente' ? 'docente' : 'alumno', orales_zoom: new URLSearchParams(location.search).has('zoom'), plan_nivel: new URLSearchParams(location.search).get('nivel') || 'A1' }; },
     async todosEscenarios() { return d.escenarios; },
@@ -2798,10 +2805,58 @@ function vPagar() {
     : `Suscripción ${per} · ${listaY(ids.map(c => CURSOS[c].idioma.nombre))} · ${dinero(p.total)}${per === 'anual' ? ' / año' : ' / mes'}`;
   const aviso = plan === 'nivel' ? `<p class="sub">La compra de un nivel cubre solo las lecciones de ese nivel (${esc(nivel)}), sin vencimiento, mientras la plataforma esté en funcionamiento. Después del pago puedes hacer una prueba de ubicación: si ya dominas parte del nivel, empiezas desde ese punto y el precio es el mismo; si tu nivel es otro, puedes cambiar de nivel antes de empezar o pedir el reembolso dentro de 15 días.</p>`
     : `<ul class="cond">${[...COND, COND_PER[per]].map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  const enLinea = PAGOS?.activo && (plan === 'nivel' ? niveles.length > 0 : ids.length > 0);
   $app.innerHTML = `<div class="tarjeta"><h1>Tu plan</h1><p><b>${esc(desc)}</b></p>${aviso}
-    <p>El pago en línea estará disponible muy pronto.</p>
-    ${sesion ? '' : `<p>Mientras tanto, crea tu cuenta gratis y empieza con la primera lección: tu progreso se guarda.</p><div class="acciones"><a class="btn" href="#/registro">Crear cuenta</a><a class="btn sec" href="#/entrar">Ya tengo cuenta</a></div>`}
+    ${!enLinea ? '<p>El pago en línea estará disponible muy pronto.</p>' : sesion ? '<div id="pp-button"></div><p class="sub" data-pp-estado>Preparando el pago…</p>' : ''}
+    ${sesion ? '' : enLinea ? `<p>Para pagar, entra a tu cuenta o créala gratis.</p><div class="acciones"><a class="btn" href="#/entrar">Entrar</a><a class="btn sec" href="#/registro">Crear cuenta</a></div>`
+      : `<p>Mientras tanto, crea tu cuenta gratis y empieza con la primera lección: tu progreso se guarda.</p><div class="acciones"><a class="btn" href="#/registro">Crear cuenta</a><a class="btn sec" href="#/entrar">Ya tengo cuenta</a></div>`}
     <p class="sub"><a href="#/planes">← Ver todos los planes</a></p></div>`;
+  if (enLinea && sesion) abrirCajita(plan === 'nivel' ? { plan, niveles } : { plan: per, idiomas: ids });
+}
+
+// ================================================================ pago en línea (Cajita de Payphone)
+// El monto lo calcula la función «pago» en Supabase; aquí solo se dibuja la Cajita con lo que ella devuelve.
+// Payphone vuelve a https://abece.ec/?id=…&clientTransactionId=… y vConfirmarPago lo confirma (hay 5 minutos).
+const CAJITA = 'https://cdn.payphonetodoesposible.com/box/v2.0/payphone-payment-box';
+let cajitaLista = null;
+function cargarCajita() {
+  if (!cajitaLista) cajitaLista = new Promise((ok, mal) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = CAJITA + '.css'; document.head.append(css);
+    const js = document.createElement('script'); js.type = 'module'; js.src = CAJITA + '.js';
+    js.onload = ok; js.onerror = () => { cajitaLista = null; mal(new Error('no cargó la Cajita de Payphone')); };
+    document.head.append(js);
+  });
+  return cajitaLista.then(() => { if (!window.PPaymentButtonBox) throw new Error('la Cajita de Payphone no respondió'); });
+}
+async function abrirCajita(pedido) {
+  const est = () => $app.querySelector('[data-pp-estado]');
+  try {
+    const d = await api.pago({ accion: 'crear', ...pedido });
+    await cargarCajita();
+    if (!document.getElementById('pp-button')) return;               // ya salió de la página
+    const datos = Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+    new window.PPaymentButtonBox({ ...datos, lang: 'es', timeZone: -5 }).render('pp-button');
+    if (est()) est().textContent = 'Pago seguro con Payphone. El formulario vale 10 minutos: si se vence, recarga la página.';
+  } catch (e) { if (est()) est().textContent = 'No se pudo abrir el pago: ' + (e.message || 'inténtalo de nuevo.'); }
+}
+async function vConfirmarPago() {
+  const id = QS.get('id'), clientTransactionId = QS.get('clientTransactionId');
+  history.replaceState(null, '', location.pathname + '#/');
+  if (sesion && !perfil) { try { perfil = await api.perfil(sesion.user.id); } catch { /* sin perfil: el menú sale simple */ } }
+  nav();
+  $app.innerHTML = `<div class="tarjeta"><h1>Confirmando tu pago…</h1><p class="sub">No cierres esta página.</p></div>`;
+  let r;
+  try { r = await api.pago({ accion: 'confirmar', id, clientTransactionId }); } catch (e) { r = { estado: 'error', mensaje: e.message }; }
+  const curso = r.detalle?.idiomas?.[0] || r.detalle?.niveles?.[0]?.[0];
+  if (r.estado === 'aprobado') {
+    $app.innerHTML = `<div class="tarjeta"><h1>¡Pago recibido! 🎉</h1><p>${r.activado === false ? 'Tu pago se aprobó. Tu profesora activará tu plan en breve.' : 'Tu plan ya está activo.'}</p>
+      <div class="acciones"><button class="btn" type="button">Ir a mis lecciones</button></div></div>`;
+    $app.querySelector('button').onclick = () => { if (curso && curso !== CURSO && CURSOS[curso]) cambiarCurso(curso); else { location.hash = '#/'; location.reload(); } };
+  } else if (r.estado === 'cancelado') {
+    $app.innerHTML = `<div class="tarjeta"><h1>El pago no se completó</h1><p>No se hizo ningún cobro. Puedes intentarlo de nuevo cuando quieras.</p><div class="acciones"><a class="btn" href="#/planes">Ver planes</a></div></div>`;
+  } else {
+    $app.innerHTML = `<div class="tarjeta"><h1>No pudimos confirmar tu pago</h1><p>Si ves un cobro en tu tarjeta, escríbenos y lo resolvemos.</p>${r.mensaje ? `<p class="sub">${esc(r.mensaje)}</p>` : ''}<div class="acciones"><a class="btn" href="#/planes">Ver planes</a></div></div>`;
+  }
 }
 
 function vRegistro(msg = '') {
@@ -3374,6 +3429,7 @@ async function router() {
 }
 async function iniciar() {
   sesion = await api.sesion();
+  if (QS.get('clientTransactionId') && QS.get('id')) return vConfirmarPago();   // vuelta de Payphone: confirmar antes de cualquier redirección
   if (!sesion && !CUR.activo) { const otro = Object.keys(CURSOS).find(c => CURSOS[c].activo); if (otro) return cambiarCurso(otro); }   // curso en preparación: no se muestra al público
   if (sesion) {
     try { perfil = await api.perfil(sesion.user.id); }

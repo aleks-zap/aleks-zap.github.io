@@ -17,6 +17,10 @@ export const PRECIOS = {
 export const SUSCRIPCION = { mensual: 14.90, anual: 129, nivel: 79, descuentoIdiomas: { 2: 0.15, 3: 0.25 }, diasGracia: 14 };
 export const MARCA = 'Abecé';
 
+// Pago en línea con la Cajita de Payphone (función «pago» en Supabase; el monto se calcula allá, con los mismos precios de SUSCRIPCION).
+//   activo: false = «Tu plan» dice que el pago en línea llega pronto; true = muestra la Cajita de Payphone al alumno con sesión
+export const PAGOS = { activo: false };
+
 // Biblioteca de lectura: libros en el idioma de cada curso (se suben en «Biblioteca», menú de la docente).
 //   alumnos:          false = solo la docente la ve (en preparación); true = al terminar una lección, el alumno ve «O puedes leer un libro:»
 //                     (abrirla también pide un SQL nuevo en Supabase: hoy la base solo deja leer los libros a la docente)
