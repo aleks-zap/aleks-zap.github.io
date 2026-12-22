@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-22c';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-22-diseno';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -62,8 +62,10 @@ function porTrack(escenarios, ejercicios, track) {
   return { escenarios: esc, ejercicios: ejs };
 }
 // cabecera: «Abecé» y, dentro de un curso, el idioma al lado; la página pública muestra solo la marca
+// ficha del logo: primeras letras del alfabeto del curso; los cursos de alfabeto latino (y la página pública) usan «Ab»
+const FICHA = { ru: 'Аб', he: 'אב', ar: 'اب' };
 function marca(sub = IDIOMA0.nombreSistema) {
-  const mk = document.querySelector('.marca'); if (mk) mk.innerHTML = `${String(MARCA_APP).replace(/</g,'')} <span>${String(sub || '').replace(/</g,'')}</span>`;
+  const mk = document.querySelector('.marca'); if (mk) mk.innerHTML = `<i class="ficha" aria-hidden="true">${sub ? (FICHA[CURSO] || 'Ab') : 'Ab'}</i>${String(MARCA_APP).replace(/</g,'')} <span>${String(sub || '').replace(/</g,'')}</span>`;
   document.title = sub ? `${NOMBRE_CURSO} · ${MARCA_APP}` : MARCA_APP;
 }
 marca();
@@ -944,16 +946,19 @@ function selectorCurso() {
   return `<select class="sel-curso" aria-label="Curso" title="Cambiar de curso">${lista.map(c => `<option value="${c}" ${c === CURSO ? 'selected' : ''}>${esc(CURSOS[c].nombreCurso)}${!CURSOS[c].activo ? ' (en preparación)' : sesion && !docente && !mios.has(c) ? ' · prueba gratis' : ''}</option>`).join('')}</select>`;
 }
 function activarSelectorCurso() {
-  const s = $nav.querySelector('.sel-curso'); if (!s) return;
+  const s = document.querySelector('.sel-curso'); if (!s) return;
   const mios = new Set((perfil?.matriculas || []).map(m => m.curso));
   s.onchange = () => { const c = s.value; if (!sesion || perfil?.rol === 'docente' || mios.has(c)) cambiarCurso(c); else location.href = enlaceCurso(c) + '#/'; };
 }
 function nav(activa) {
-  if (!sesion) { $nav.innerHTML = `<a href="#/planes">Planes</a><a href="#/entrar">Entrar</a><a class="btn-mini" href="#/registro">Prueba gratis</a>`; activarSelectorCurso(); return; }
+  const $sel = document.getElementById('curso-sel');
+  document.body.classList.toggle('con-sesion', !!sesion);      // con sesión, en el teléfono el menú va como barra inferior
+  if (!sesion) { if ($sel) $sel.innerHTML = ''; $nav.innerHTML = `<a href="#/planes">Planes</a><a href="#/entrar">Entrar</a><a class="btn-mini" href="#/registro">Prueba gratis</a>`; activarSelectorCurso(); return; }
   const links = [['#/', perfil?.rol === 'docente' ? 'Lecciones' : 'Inicio', 'inicio']];
   if (perfil?.rol === 'docente') links.push(['#/docente', 'Panel docente', 'docente'], ['#/biblioteca', 'Biblioteca', 'biblioteca']);
-  $nav.innerHTML = selectorCurso() + links.map(([u, t, k]) => `<a href="${u}" class="${k === activa ? 'activo' : ''}">${t}</a>`).join('') +
-    `<a class="chip" href="#/cuenta" title="Mi cuenta">👤 ${esc(perfil?.nombre || sesion.user.email)}</a>` + (DEMO ? '<span class="chip pend">demo</span>' : '<a href="#/salir">Salir</a>');
+  if ($sel) $sel.innerHTML = selectorCurso();
+  $nav.innerHTML = links.map(([u, t, k]) => `<a href="${u}" class="${k === activa ? 'activo' : ''}">${t}</a>`).join('') +
+    `<a href="#/cuenta" title="${esc(perfil?.nombre || sesion.user.email)}">Cuenta</a>` + (DEMO ? '<span class="chip pend">demo</span>' : '<a href="#/salir">Salir</a>');
   activarSelectorCurso();
   if (perfil?.rol === 'docente') reportesNuevos().then(n => {     // aviso de reportes sin resolver (problemas de alumnos, videos caídos)
     const a = $nav.querySelector('a[href="#/docente"]');
@@ -1101,6 +1106,14 @@ function elegirTrack(lista, seguir) {
   $app.querySelector('.tarjeta').append(opcionesTrack(lista, null, () => seguir()));
 }
 
+// Inicio: la tarjeta del siguiente ejercicio se toca entera para empezar (la flecha es el enlace, para teclado y lectores de pantalla)
+function tarjetaTocable(card, id) {
+  card.classList.add('tocable');
+  const a = h(`<a class="ir" data-flujo href="#/x/${esc(id)}" aria-label="Empezar">→</a>`);
+  card.prepend(a);
+  card.addEventListener('click', ev => { if (!ev.target.closest('a,button,audio,video,input,select,textarea,summary,.voz')) a.click(); });
+}
+const sinEmoji = t => String(t || '').replace(/\s*[\u{1F300}-\u{1FAFF}\u2600-\u27BF]\uFE0F?/gu, '').trim();
 async function vInicio() {
   nav('inicio');
   $app.innerHTML = `<p class="cargando">Preparando tu próxima tarea…</p>`;
@@ -1167,10 +1180,10 @@ async function vInicio() {
   const hoy = intentos.filter(i => new Date(i.creado_en).toDateString() === new Date().toDateString()).length;
   $app.innerHTML = `<h1>${esc(IDIOMA.saludo)}${perfil?.nombre ? ', ' + esc(perfil.nombre) : ''}!</h1>
     <p class="sub">${hoy ? `Hoy llevas ${hoy} ${hoy === 1 ? 'tarea' : 'tareas'}. ¡Sigue así!` : 'Tu plan avanza paso a paso según lo que ya sabes.'}</p>
-    <div class="meta">${esc(textoProyeccion(proyeccion(m)))}</div>`;
+    <div class="resumen"><div class="meta">${esc(sinEmoji(textoProyeccion(proyeccion(m))))}</div></div>`;
   { const ap = avisoPago(); if (ap) $app.querySelector('h1').after(ap); }
   const rc = racha(intentos, eventos);
-  if (rc.n) $app.querySelector('.sub').after(h(`<div class="racha ${rc.hoy ? '' : 'pend'}">🔥 <b>${rc.n}</b> ${rc.n === 1 ? 'día seguido' : 'días seguidos'}${rc.hoy ? '' : ' · practica hoy (cualquier actividad cuenta) para mantener tu racha'}</div>`));
+  if (rc.n) $app.querySelector('.resumen').prepend(h(`<div class="racha ${rc.hoy ? '' : 'pend'}"><b>${rc.n}</b> ${rc.n === 1 ? 'día seguido' : 'días seguidos'}${rc.hoy ? '' : ' · practica hoy (cualquier actividad cuenta) para mantener tu racha'}</div>`));
   if (enPrueba()) {
     $app.querySelector('.meta').textContent = `Prueba gratis: ${IDIOMA.pruebaIncluye}.`;
     if (sig.tipo === 'elegir' && sig.opciones.length) { await api.registrar('escenario', [sig.opciones[0].s.id]); return vInicio(); }   // sigue con la otra lección de la prueba
@@ -1190,7 +1203,7 @@ async function vInicio() {
   }
   const card = h(`<div class="tarjeta"></div>`);
   const filaAct = est.actual ? est.fila[est.actual] : null;
-  if (filaAct && !['elegir', 'fin', 'repasoDia', 'tarjetas', 'descanso', 'repasoEscrito', 'reglaUbicada'].includes(sig.tipo) && (!sig.ejercicio || sig.ejercicio.escenario === est.actual) && !(sig.tipo === 'palabras' && !sig.ejercicio)) card.append(h(`<div class="etq">${esc(filaAct.s.nombre)} · ${filaAct.hechos} de ${filaAct.total}</div>`));
+  if (filaAct && !['elegir', 'fin', 'repasoDia', 'tarjetas', 'descanso', 'repasoEscrito', 'reglaUbicada'].includes(sig.tipo) && (!sig.ejercicio || sig.ejercicio.escenario === est.actual) && !(sig.tipo === 'palabras' && !sig.ejercicio)) card.append(h(`<div class="leccion-act"><b>${esc(filaAct.s.nombre)}</b><small>${filaAct.hechos} de ${filaAct.total}</small><div class="barra-prog"><i style="width:${filaAct.total ? Math.round(100 * filaAct.hechos / filaAct.total) : 0}%"></i></div></div>`));
   if (sig.tipo === 'descanso') {
     card.append(h(`<p class="instr">¡Buen trabajo por hoy! 💪</p>`));
     card.append(h(`<p>Tienes bastante vocabulario y gramática por repasar, así que por hoy no agregamos material nuevo: así lo que aprendiste se queda contigo. Mañana empezarás con el repaso y luego seguirás avanzando.</p>`));
@@ -1237,7 +1250,7 @@ async function vInicio() {
     const e0 = sig.ejercicio;
     card.append(h(`<div class="etq">Repaso de hoy · ${sig.k} de ${sig.n}</div>`));
     card.append(h(`<div>${cabeceraEj(e0, e0.hab)}</div>`));
-    card.append(h(`<div class="acciones"><a class="btn" data-flujo href="#/x/${e0.id}">Empezar →</a></div>`));
+    tarjetaTocable(card, e0.id);
   } else if (sig.tipo === 'repasoEscrito') {
     card.append(h(`<div class="etq">Repaso de hoy · escritura</div>`));
     if (sig.generado) { try { repasoEscrito(card, JSON.parse(sig.generado), sig.ids, m, vocab); } catch { card.append(h(`<p class="error">No se pudo leer la tarea.</p>`)); } }
@@ -1260,7 +1273,7 @@ async function vInicio() {
     const e0 = sig.ejercicio;
     card.append(h(`<div class="etq">${sig.tipo === 'repaso' ? 'Repaso' : 'Siguiente ejercicio'} · ${esc(e0.hab)}</div>`));
     card.append(h(`<div>${cabeceraEj(e0, e0.hab)}</div>`));
-    card.append(h(`<div class="acciones"><a class="btn" data-flujo href="#/x/${e0.id}">Empezar →</a></div>`));
+    tarjetaTocable(card, e0.id);
   }
   if (['elegir', 'fin'].includes(sig.tipo)) { const bl = await bloqueLibros(m); if (bl) card.append(bl); }   // entre lecciones: «O puedes leer un libro:»
   if (ubic === 'ofrecer' && !enFlujo) {
@@ -1270,9 +1283,9 @@ async function vInicio() {
     $app.append(o);
   }
   if (PLANES_UN_NIVEL.includes(perfil?.plan) && !m.saltados.size && m.nuevasAnteriores.length > 3 && !m.respuestaCambio) { const tc = tarjetaCambioNivel(m); if (tc) $app.append(tc); }
-  $app.append(card);
+  { const rs = $app.querySelector('.resumen'); if (rs) rs.before(card); else $app.append(card); }   // la tarea va arriba, antes de la racha y el avance
   if (enFlujo && ['regla', 'reglaUbicada', 'palabras', 'tarjetas', 'elegir', 'repasoEscrito'].includes(sig.tipo)) {     // en modo ejercicio: solo la tarea, sin el resto del inicio
-    $app.innerHTML = ''; $app.append(h(`<div class="migas"><a href="#/">← Salir</a></div>`), card); return;
+    $app.innerHTML = ''; $app.append(h(`<div class="migas"><a href="#/">Salir</a></div>`), card); return;
   }
 
   // progreso por habilidad y nivel (sin mostrar el temario)
@@ -1403,7 +1416,7 @@ async function vEjercicio(id) {
   const mats = await api.materiales(matIds);
   mats.sort((a, b) => matIds.indexOf(a.id) - matIds.indexOf(b.id));
 
-  $app.innerHTML = perfil.rol === 'docente' ? `<div class="migas"><a href="#/e/${ej.escenario}">← ${esc(ej.escenario)}</a> · ejercicio ${pos + 1} de ${hermanos.length}</div>` : `<div class="migas"><a href="#/">← Salir</a></div>`;
+  $app.innerHTML = perfil.rol === 'docente' ? `<div class="migas"><a href="#/e/${ej.escenario}">← ${esc(ej.escenario)}</a> · ejercicio ${pos + 1} de ${hermanos.length}</div>` : `<div class="migas"><a href="#/">Salir</a></div>`;
   if (perfil.rol === 'docente') {
     const bv = h(`<button class="btn sec" type="button" style="float:right;margin-left:6px">${comoAlumno ? '✏️ Volver a vista docente' : '👁 Ver como alumno'}</button>`);
     bv.onclick = () => { vistaAlumno = !vistaAlumno; vEjercicio(id); };
@@ -2759,24 +2772,46 @@ function seccionPlanes() {
   return el;
 }
 // Página pública única de Abecé: los idiomas disponibles, cómo funciona y los planes
+// colores de los botones de idiomas (paleta Abecé); los cursos que se abran después toman el siguiente color
+const COLOR_IDIOMA = { en: '#2f5d8a', fr: '#d9a441', ru: '#b4372f', ar: '#2e7d4f' };
+const PALETA_IDIOMAS = ['#b4372f', '#2f5d8a', '#d9a441', '#2e7d4f'];
+let carruselTimer = null;
+// fila de idiomas: si no caben todos, se desliza sola un idioma a la vez, con pausa, en círculo; se detiene al tocarla
+function carrusel(box) {
+  clearInterval(carruselTimer);
+  const pista = box?.querySelector('.pista');
+  if (!pista || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let parado = false;
+  box.addEventListener('pointerenter', () => { parado = true; });
+  box.addEventListener('pointerleave', () => { parado = false; });
+  box.addEventListener('focusin', () => { parado = true; });
+  box.addEventListener('focusout', () => { parado = false; });
+  box.addEventListener('touchend', () => setTimeout(() => { parado = false; }, 3000), { passive: true });
+  carruselTimer = setInterval(() => {
+    if (!document.body.contains(box)) { clearInterval(carruselTimer); return; }
+    if (parado || document.hidden || pista.children.length < 2 || pista.scrollWidth <= box.clientWidth + 1) return;
+    const a = pista.firstElementChild, d = a.getBoundingClientRect().width + parseFloat(getComputedStyle(pista).columnGap || 0);
+    pista.style.transition = 'transform .6s ease'; pista.style.transform = `translateX(-${d}px)`;
+    pista.addEventListener('transitionend', () => { pista.style.transition = 'none'; pista.append(a); pista.style.transform = ''; }, { once: true });
+  }, 2600);
+}
 function vPublico() {
   nav(); marca('');
   const activos = cursosPublicos();
-  $app.innerHTML = `<section class="heroe"><h1>Aprende un idioma extranjero a tu ritmo</h1><div class="banderas">${activos.map(bandera).join('')}</div>
-    <p class="grande">${esc(MARCA_APP)} es una plataforma de idiomas para hispanohablantes: lecciones cortas que se ordenan solas según lo que ya sabes, repaso inteligente de palabras y corrección inmediata de lo que escribes.</p>
-    <div class="acciones"><button class="btn" type="button" data-ir="idiomas">Elige tu idioma</button>${sesion ? '' : '<a class="btn sec" href="#/entrar">Ya tengo cuenta</a>'}</div></section>
-    <h2 id="idiomas">Idiomas disponibles</h2>
-    <div class="idiomas-publico">${activos.map(c => { const I = CURSOS[c].idioma;
-      return `<div class="idioma">${bandera(c)}<div class="nativo">${esc(I.nombreNativo)}</div><h3>${esc(CURSOS[c].nombreCurso)}</h3><p class="sub">${esc(I.publico)}. Prueba gratis: ${esc(I.pruebaIncluye.charAt(0).toLowerCase() + I.pruebaIncluye.slice(1))}.</p>
-        <a class="btn" href="${esc(enlaceCurso(c))}#/${sesion ? '' : 'registro'}">${sesion ? 'Ir al curso' : 'Prueba gratis'}</a></div>`; }).join('')}</div>
-    <section class="ventajas">
-      <div><b>🧭 Ruta personal</b><p>La plataforma decide la siguiente tarea según tu avance: nunca ves una palabra o regla que no te hayan enseñado.</p></div>
-      <div><b>🔁 Repaso que no olvida</b><p>Cada día empiezas por lo que estás a punto de olvidar. Ves en cuántos días tendrás tu nivel.</p></div>
-      <div><b>✍️ Escribir de verdad</b><p>Tus textos se corrigen al instante, y el repaso diario te pide usar en frases propias las palabras que estás a punto de olvidar.</p></div>
-      <div><b>📜 Certificado</b><p>Con el plan Pro (muy pronto): al dominar un nivel rindes un examen de 5 partes y recibes un certificado verificable en línea.</p></div>
+  const color = (c, i) => COLOR_IDIOMA[c] || PALETA_IDIOMAS[i % PALETA_IDIOMAS.length];
+  $app.innerHTML = `<section class="heroe"><h1>Aprende un idioma extranjero a tu ritmo</h1>
+    <div class="acciones"><button class="btn" type="button" data-ir="idiomas">Elige tu idioma</button>${sesion ? '' : '<a class="btn sec" href="#/entrar">Ya tengo cuenta</a>'}</div>
+    <p class="grande">${esc(MARCA_APP)} es una plataforma de idiomas para hispanohablantes: lecciones cortas que se ordenan solas según lo que ya sabes, repaso inteligente de palabras y corrección inmediata de lo que escribes.</p></section>
+    <section class="banda clara" id="idiomas"><h2>Idiomas disponibles</h2>
+    <div class="carrusel"><div class="pista">${activos.map((c, i) => `<a class="idioma-btn${color(c, i) === '#d9a441' ? ' oscuro' : ''}" style="background:${color(c, i)}" href="${esc(enlaceCurso(c))}#/${sesion ? '' : 'registro'}" title="${sesion ? 'Ir al curso' : 'Prueba gratis'}">${bandera(c)}<span>${esc(CURSOS[c].idioma.nombreSistema)}</span></a>`).join('')}</div></div></section>
+    <section class="banda ventajas">
+      <div><b>Ruta personal</b><p>La plataforma decide la siguiente tarea según tu avance: nunca ves una palabra o regla que no te hayan enseñado.</p></div>
+      <div><b>Repaso que no olvida</b><p>Cada día empiezas por lo que estás a punto de olvidar. Ves en cuántos días tendrás tu nivel.</p></div>
+      <div><b>Escribir de verdad</b><p>Tus textos se corrigen al instante, y el repaso diario te pide usar en frases propias las palabras que estás a punto de olvidar.</p></div>
+      <div><b>Certificado</b><p>Con el plan Pro (muy pronto): al dominar un nivel rindes un examen de 5 partes y recibes un certificado verificable en línea.</p></div>
     </section>
-    <h2 id="planes">Planes</h2><div id="secplanes"></div>
-    <p class="sub"><a href="#/verificar">Verificar un certificado</a></p>`;
+    <section class="banda clara" id="planes"><h2>Planes</h2><div id="secplanes"></div></section>`;
+  carrusel($app.querySelector('.carrusel'));
   $app.querySelector('#secplanes').append(seccionPlanes());
   $app.querySelector('[data-ir]').onclick = () => document.getElementById('idiomas').scrollIntoView({ behavior: 'smooth' });
   if (location.hash.startsWith('#/planes')) requestAnimationFrame(() => document.getElementById('planes')?.scrollIntoView());

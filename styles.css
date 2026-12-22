@@ -76,7 +76,7 @@ details summary{cursor:pointer;color:var(--acento2);font-weight:500}
 .pestanas{display:flex;gap:6px;border-bottom:1px solid var(--linea);margin:10px 0 18px;flex-wrap:wrap}
 .pestanas button{border:0;background:none;padding:10px 14px;font:inherit;cursor:pointer;color:var(--suave);border-bottom:2px solid transparent}
 .pestanas button.activo{color:var(--tinta);border-color:var(--acento);font-weight:600}
-.log{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:#1f2328;color:#d9e1e8;border-radius:10px;padding:12px;max-height:260px;overflow:auto;white-space:pre-wrap}
+.log{font-family:inherit;font-size:13px;background:#1f2328;color:#d9e1e8;border-radius:10px;padding:12px;max-height:260px;overflow:auto;white-space:pre-wrap}
 table{border-collapse:collapse;width:100%;font-size:15px}
 td,th{padding:8px 6px;border-bottom:1px solid var(--linea);text-align:left;vertical-align:top}
 .cuadricula{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px}
@@ -157,7 +157,7 @@ kbd{border:1px solid var(--linea);border-bottom-width:2px;border-radius:5px;padd
 .foto-cam{width:120px;border-radius:6px;margin:3px}
 .cert-fila{margin-bottom:10px}
 .certificado{background:#fff;border:6px double #b4372f;border-radius:10px;padding:40px 30px;text-align:center;max-width:760px;margin:10px auto;color:#1f2328}
-.certificado h1{font-size:2rem;margin:.2em 0}.cert-nombre{font-size:1.8rem;font-weight:700;margin:.3em 0}.cert-escuela{letter-spacing:.12em;text-transform:uppercase;color:#b4372f;font-weight:600}.sello{font-size:52px}
+.certificado h1{font-size:2rem;margin:.2em 0}.cert-nombre{font-size:1.8rem;font-weight:700;margin:.3em 0}.cert-escuela{color:#b4372f;font-weight:600}.sello{font-size:52px}
 @media print{.barra,.no-imprimir,.reportar{display:none!important}body{background:#fff}.certificado{border-color:#b4372f;margin:0 auto}}
 .tarjeta.hecho{opacity:.6}
 .voz-fila{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
@@ -172,8 +172,8 @@ kbd{border:1px solid var(--linea);border-bottom-width:2px;border-radius:5px;padd
 .aviso-espacio{border-left:4px solid #d99a2b;background:#fff8ec}
 .editor{border:2px solid var(--acento2)}
 .editor details summary{cursor:pointer}
-.editor .json{font-family:ui-monospace,monospace;font-size:13px}
-.cat-ej{display:inline-block;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--acento2);background:#e8eef5;border-radius:6px;padding:2px 8px;margin:2px 0 4px}
+.editor .json{font-family:inherit;font-size:13px}
+.cat-ej{display:inline-block;font-size:13px;font-weight:600;color:var(--acento2);margin:2px 0 4px}
 .enunciado{font-size:15px;color:var(--suave);margin:4px 0 10px}
 .fila-img{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--linea)}
 .fila-img img{width:90px;height:90px;object-fit:contain;background:#fff;border:1px solid var(--linea);border-radius:8px}
@@ -278,3 +278,86 @@ kbd{border:1px solid var(--linea);border-bottom-width:2px;border-radius:5px;padd
 .lector .texto-libro p{margin:0 0 .9em}
 .tabla-libros{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
 .tabla-libros th,.tabla-libros td{border-bottom:1px solid var(--linea);padding:6px 8px;text-align:left;vertical-align:top}
+
+/* ================= Diseño Abecé «Fichas de colores» (dic 2026) =================
+   Papel crema de fondo, tarjetas blancas sin bordes, color en bloques llenos (ladrillo, azul, ocre, verde),
+   títulos en Rubik, esquinas apenas redondeadas, sin pastillas ni antetítulos, espacio uniforme. */
+:root{--ocre:#d9a441;--verde:#2e7d4f;--azul:#2f5d8a;--radio:8px;--sombra:0 1px 3px rgba(31,35,40,.06),0 6px 18px rgba(31,35,40,.05)}
+h1,h2,h3,.marca,.btn,.heroe h1{font-family:Rubik,"Golos Text",system-ui,sans-serif}
+h1{font-weight:700}h2,h3{font-weight:600}
+body{overflow-x:clip}
+.barra{border-bottom:0;box-shadow:0 1px 0 rgba(31,35,40,.06)}
+.marca{display:inline-flex;align-items:center;gap:10px;font-weight:800;font-size:21px;margin-right:auto}
+.marca .ficha{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:3px;background:var(--acento);color:#fffdf9;font:700 15px/1 Rubik,"Noto Sans Arabic","Noto Sans Hebrew",system-ui,sans-serif;font-style:normal}
+.barra:has(.sel-curso) .marca span{display:none}
+#curso-sel:empty{display:none}
+.sel-curso{border:0;background:#efe9df;border-radius:6px;padding:6px 10px}
+/* contenedores: sin bordes, tarjetas blancas sobre papel */
+.tarjeta,.fila,.plan,.idioma,.ventajas>div,.tarjeta-desc,.letra-grande,.caja-legal,.anim-letra{border:0}
+.tarjeta{border-radius:var(--radio);padding:20px;margin:16px 0}
+.fila{border-radius:var(--radio);box-shadow:var(--sombra)}
+.fila:hover{box-shadow:0 2px 6px rgba(31,35,40,.1),0 8px 22px rgba(31,35,40,.07)}
+.plan.dest{border:0;box-shadow:inset 0 0 0 2px var(--acento)}
+.regla{border:0;border-radius:var(--radio)}
+.fila-regla{border:0}
+.media img,.img-item,.lamina img,.fila-img img,.letra-grande{border:0}
+.opciones label{border:0;background:var(--fondo);border-radius:6px;padding:10px 12px}
+.tarjeta-desc{border-radius:var(--radio);background:var(--fondo)}
+.tarjeta-desc.ok{background:#e3f1e8}.tarjeta-desc.mal{background:#fdf3e3}
+.aviso-prueba,.aviso-alumno{border:0}
+.aviso-pago{border:0;background:#f8edd6}.aviso-pago.vencido{border:0;background:#f7e3e1}
+.editor{border:0;background:#eef3f8}
+.item,.fila-img,.item-escrito,.fila-sug{border-bottom:0}
+.item{padding:12px 0}
+/* botones y etiquetas: sin pastillas */
+.btn{border-radius:6px;background:var(--acento);padding:12px 20px;font-weight:600}
+.btn.sec{background:#efe9df;color:var(--tinta)}
+.btn-mini{border-radius:6px;padding:6px 12px}
+.chip{background:none;padding:0;border-radius:0;font-weight:600}
+.insignia{border-radius:4px}
+.elegir-idiomas label,.cursos-publico a{border:0;border-radius:6px;background:#efe9df}
+.cursos-publico a.activo{background:var(--acento)}
+.chip-curso{border-radius:4px}
+.reportar{border:0;border-radius:6px}
+/* antetítulos: pasan a ser el título de su bloque */
+.etq{font:600 16px/1.3 Rubik,"Golos Text",sans-serif;color:var(--tinta);margin-bottom:6px}
+.migas a{font-weight:500}
+/* inicio del alumno */
+.resumen{display:grid;gap:16px;margin:16px 0}
+.racha{display:block;margin:0;padding:16px 18px;border-radius:var(--radio);background:var(--ocre);color:var(--tinta);font-weight:500}
+.racha b{font:800 24px/1 Rubik,sans-serif;margin-right:4px}
+.racha.pend{background:#efe9df;color:var(--suave)}
+.meta{margin:0;padding:16px 18px;border-radius:var(--radio);background:var(--verde);color:#fffdf9;font-weight:500}
+.leccion-act{display:grid;gap:6px;margin:0 36px 14px 0}
+.leccion-act b{font:600 18px/1.25 Rubik,sans-serif}
+.leccion-act small{color:var(--suave)}
+.leccion-act .barra-prog{max-width:none;height:8px;margin-top:2px}
+.leccion-act .barra-prog i{background:var(--acento)}
+.tarjeta.tocable{position:relative;cursor:pointer;box-shadow:var(--sombra)}
+.tarjeta.tocable:hover{box-shadow:0 2px 6px rgba(31,35,40,.1),0 8px 22px rgba(31,35,40,.08)}
+.tarjeta.tocable .ir{position:absolute;top:16px;right:18px;font:700 24px/1 Rubik,sans-serif;color:var(--acento);text-decoration:none}
+/* página pública: secciones separadas con su propio fondo */
+.heroe{padding:40px 0 48px}
+.heroe h1{font-size:clamp(30px,5vw,42px);line-height:1.1;margin:0 0 20px}
+.heroe .acciones{margin:0 0 20px}
+.heroe .grande{color:var(--suave);max-width:62ch;margin:0}
+.banda{margin-inline:calc(50% - 50vw);padding:56px max(18px,calc(50vw - 422px))}
+.banda.clara{background:var(--papel)}
+.banda h2{margin:0 0 24px;font-size:24px}
+.banda.ventajas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:24px;margin-block:0}
+.ventajas>div{background:none;padding:0}
+.ventajas b{display:block;font:600 18px/1.25 Rubik,sans-serif;margin-bottom:8px}
+.carrusel{overflow:hidden}
+.pista{display:flex;gap:12px;width:max-content}
+.idioma-btn{display:flex;align-items:center;gap:12px;padding:14px 20px;border-radius:var(--radio);color:#fffdf9;text-decoration:none;font:600 17px Rubik,sans-serif;flex:none}
+.idioma-btn.oscuro{color:var(--tinta)}
+.idioma-btn .bandera svg{width:30px;height:20px;border-radius:2px}
+.planes-form{box-shadow:none;background:var(--fondo);margin:0}
+/* teléfono con sesión: el menú queda como barra inferior */
+@media (max-width:700px){
+  .con-sesion #nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--papel);justify-content:space-around;gap:0;padding:10px 8px calc(10px + env(safe-area-inset-bottom,0px));box-shadow:0 -1px 0 rgba(31,35,40,.06),0 -6px 18px rgba(31,35,40,.06);flex-wrap:nowrap}
+  .con-sesion #nav a{padding:6px 8px;font-size:14px}
+  .con-sesion main{padding-bottom:110px}
+  .con-sesion .reportar{bottom:78px}
+  .con-sesion .barra{flex-wrap:nowrap}
+}
