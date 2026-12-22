@@ -2843,11 +2843,17 @@ function vPagar() {
   const deprueba = !PAGOS?.activo && PAGOS?.prueba && (perfil?.rol === 'docente' || q.get('prueba') === '1');
   const enLinea = (PAGOS?.activo || deprueba) && (plan === 'nivel' ? niveles.length > 0 : ids.length > 0);
   $app.innerHTML = `<div class="tarjeta"><h1>Tu plan</h1><p><b>${esc(desc)}</b></p>${aviso}
-    ${!enLinea ? '<p>El pago en línea estará disponible muy pronto.</p>' : sesion ? `${deprueba ? '<p class="sub">Modo de prueba: los alumnos todavía no ven este pago.</p>' : ''}<div id="pp-button"></div><p class="sub" data-pp-estado>Preparando el pago…</p>` : ''}
+    ${!enLinea ? '<p>El pago en línea estará disponible muy pronto.</p>' : sesion ? `${deprueba ? '<p class="sub">Modo de prueba: los alumnos todavía no ven este pago.</p>' : ''}<div data-pp-acepto><label class="sub acepto"><input type="checkbox" style="width:auto;margin-top:4px"> <span>Acepto las <a href="terminos-planes.html" data-condiciones>Condiciones de los planes pagados</a>, incluida su parte de privacidad.</span></label><div class="acciones"><button class="btn" type="button" disabled>Continuar al pago</button></div></div><div id="pp-button"></div><p class="sub" data-pp-estado hidden>Preparando el pago…</p>` : ''}
     ${sesion ? '' : enLinea ? `<p>Para pagar, entra a tu cuenta o créala gratis.</p><div class="acciones"><a class="btn" href="#/entrar">Entrar</a><a class="btn sec" href="#/registro">Crear cuenta</a></div>`
       : `<p>Mientras tanto, crea tu cuenta gratis y empieza con la primera lección: tu progreso se guarda.</p><div class="acciones"><a class="btn" href="#/registro">Crear cuenta</a><a class="btn sec" href="#/entrar">Ya tengo cuenta</a></div>`}
     <p class="sub"><a href="#/planes">← Ver todos los planes</a></p></div>`;
-  if (enLinea && sesion) abrirCajita(plan === 'nivel' ? { plan, niveles } : { plan: per, idiomas: ids });
+  if (enLinea && sesion) {        // sin marcar la casilla no se abre la Cajita (la función «pago» también rechaza el pago sin esta versión)
+    const pedido = plan === 'nivel' ? { plan, niveles } : { plan: per, idiomas: ids };
+    const caja = $app.querySelector('[data-pp-acepto]'), c = caja.querySelector('input'), b = caja.querySelector('button');
+    caja.querySelector('[data-condiciones]').onclick = ev => { ev.preventDefault(); verTerminos('terminos-planes.html'); };
+    c.onchange = () => { b.disabled = !c.checked; };
+    b.onclick = () => { if (!c.checked) return; caja.remove(); $app.querySelector('[data-pp-estado]').hidden = false; abrirCajita({ ...pedido, terminos: TERMINOS_PLANES }); };
+  }
 }
 
 // ================================================================ pago en línea (Cajita de Payphone)
@@ -2979,18 +2985,19 @@ function tarjetaFinPrueba() {
 
 // ================================================================ términos y privacidad (texto en terminos.html)
 const TERMINOS_CUENTA = '2026-11-21';   // al cambiar terminos.html, cambia esta fecha: se pide de nuevo la aceptación
+const TERMINOS_PLANES = '2026-12-22';   // versión de terminos-planes.html; debe ser la misma que en la función «pago» (pagos/pago/index.ts)
 const MSG_IA_PENDIENTE = 'Enviado. Tu texto quedó guardado: la corrección automática lo revisará pronto y verás los comentarios en tu inicio.';
-async function textoTerminos() {
-  const r = await fetch('terminos.html', { cache: 'no-cache' });
+async function textoTerminos(archivo = 'terminos.html') {
+  const r = await fetch(archivo, { cache: 'no-cache' });
   const d = new DOMParser().parseFromString(await r.text(), 'text/html');
   return d.querySelector('main')?.innerHTML || '';
 }
-async function verTerminos() {      // ventana superpuesta: no se sale del formulario
+async function verTerminos(archivo) {      // ventana superpuesta: no se sale del formulario
   const o = h(`<div class="felicidades ventana-legal"><div class="caja"><div class="legal"><p class="cargando">Cargando…</p></div><div class="acciones"><button class="btn" type="button">Cerrar</button></div></div></div>`);
   o.querySelector('button').onclick = () => o.remove();
   o.onclick = e => { if (e.target === o) o.remove(); };
   document.body.append(o);
-  try { o.querySelector('.legal').innerHTML = await textoTerminos(); } catch { o.querySelector('.legal').innerHTML = '<p class="error">No se pudo cargar el documento.</p>'; }
+  try { o.querySelector('.legal').innerHTML = await textoTerminos(archivo); } catch { o.querySelector('.legal').innerHTML = '<p class="error">No se pudo cargar el documento.</p>'; }
 }
 async function vTerminos() {
   nav();
