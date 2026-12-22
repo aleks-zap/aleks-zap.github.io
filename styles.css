@@ -341,8 +341,8 @@ body{overflow-x:clip}
 .heroe h1{font-size:clamp(30px,5vw,42px);line-height:1.1;margin:0 0 20px}
 .heroe .acciones{margin:0 0 20px}
 .heroe .grande{color:var(--suave);max-width:62ch;margin:0}
-.banda{margin-inline:calc(50% - 50vw);padding:56px max(18px,calc(50vw - 422px))}
-.banda.clara{background:var(--papel)}
+.banda{padding-block:56px}
+.banda.clara{background:var(--papel);box-shadow:0 0 0 100vmax var(--papel);clip-path:inset(0 -100vmax)}
 .banda h2{margin:0 0 24px;font-size:24px}
 .banda.ventajas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:24px;margin-block:0}
 .ventajas>div{background:none;padding:0}
