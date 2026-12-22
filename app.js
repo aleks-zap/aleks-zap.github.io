@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-22a';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-22b';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -2668,10 +2668,10 @@ async function tContenido(el) {
 
 // ================================================================ página pública, registro y planes
 const NIVELES_TODOS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
-const COND = ['Todas las lecciones de los niveles disponibles de cada idioma elegido', 'Repaso diario y corrección de escritura con IA',
+const COND = ['Todas las lecciones de los niveles ya disponibles; avanzas en orden según tu progreso', 'Repaso diario y corrección de escritura con IA',
   'Sin renovación automática: cuando llega tu fecha de pago, pagas tú con el botón de pago',
   `Si no pagas a tiempo, sigues con acceso ${SUSCRIPCION.diasGracia} días más; después se cierra hasta que pagues. Tu progreso se guarda`];
-const COND_PER = { mensual: 'Reembolso total dentro de los primeros 15 días', anual: 'Reembolso total en 15 días; luego, proporcional a los meses no usados' };
+const COND_PER = { mensual: '¿No te gustó? Puedes solicitar tu reembolso dentro de 15 días desde la fecha de pago', anual: '¿No te gustó? Puedes solicitar tu reembolso dentro de 15 días desde la fecha de pago; después, el reembolso es proporcional a los meses no usados' };
 const dinero = n => '$' + (Math.round(n * 100) / 100).toFixed(2).replace('.', ',').replace(/,00$/, '');
 const cursosActivos = () => Object.keys(CURSOS).filter(c => CURSOS[c].activo);
 const listaY = xs => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1];
@@ -2731,7 +2731,7 @@ function seccionPlanes() {
       const n = conVenta.length, p = precioNiveles(n), q = sels.map(x => `${x.dataset.c}:${x.value}`).join(',');
       $res.querySelector('[data-nv]').innerHTML = `<div class="planes"><div class="plan dest"><div class="etq">Pago único</div><h3>${n > 1 ? `${n} niveles completos` : `Nivel ${esc(sels[0].value)} completo`}</h3>
         <div class="precio">${dinero(p.total)}<span> pago único</span></div><div class="sub">${n > 1 ? `${Math.round(p.d * 100)} % de descuento por ${n} idiomas` : 'Sin vencimiento'}</div>
-        <ul><li>Todas las lecciones del nivel, sin vencimiento, mientras la plataforma esté en funcionamiento</li><li>Prueba de ubicación al empezar; reembolso dentro de 15 días</li></ul>
+        <ul><li>Todas las lecciones del nivel, sin vencimiento, mientras la plataforma esté en funcionamiento</li><li>Prueba de ubicación al empezar</li><li>¿No te gustó? Puedes solicitar tu reembolso dentro de 15 días desde la fecha de pago</li></ul>
         <a class="btn" href="#/pagar?plan=nivel&niveles=${esc(q)}">Elegir</a></div></div>`;
     };
     sels.forEach(x => x.onchange = total); total();
@@ -2803,7 +2803,7 @@ function vPagar() {
   const nivel = niveles.map(([, nv]) => nv).join(', ');
   const desc = plan === 'nivel' ? (niveles.length ? `Nivel completo · ${listaY(niveles.map(([c, nv]) => `${CURSOS[c].idioma.nombre} ${nv}`))} · ${dinero(pn.total)} pago único` : 'Ese nivel todavía no está a la venta.')
     : `Suscripción ${per} · ${listaY(ids.map(c => CURSOS[c].idioma.nombre))} · ${dinero(p.total)}${per === 'anual' ? ' / año' : ' / mes'}`;
-  const aviso = plan === 'nivel' ? `<p class="sub">La compra de un nivel cubre solo las lecciones de ese nivel (${esc(nivel)}), sin vencimiento, mientras la plataforma esté en funcionamiento. Después del pago puedes hacer una prueba de ubicación: si ya dominas parte del nivel, empiezas desde ese punto y el precio es el mismo; si tu nivel es otro, puedes cambiar de nivel antes de empezar o pedir el reembolso dentro de 15 días.</p>`
+  const aviso = plan === 'nivel' ? `<p class="sub">La compra de un nivel cubre solo las lecciones de ese nivel (${esc(nivel)}), sin vencimiento, mientras la plataforma esté en funcionamiento. Después del pago puedes hacer una prueba de ubicación: si ya dominas parte del nivel, empiezas desde ese punto y el precio es el mismo; si tu nivel es otro, puedes cambiar de nivel antes de empezar o solicitar el reembolso dentro de 15 días desde la fecha de pago.</p>`
     : `<ul class="cond">${[...COND, COND_PER[per]].map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
   const deprueba = !PAGOS?.activo && PAGOS?.prueba && (perfil?.rol === 'docente' || q.get('prueba') === '1');
   const enLinea = (PAGOS?.activo || deprueba) && (plan === 'nivel' ? niveles.length > 0 : ids.length > 0);
