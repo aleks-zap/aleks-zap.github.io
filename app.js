@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-22b';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-22c';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -2671,7 +2671,7 @@ const NIVELES_TODOS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 const COND = ['Todas las lecciones de los niveles ya disponibles; avanzas en orden según tu progreso', 'Repaso diario y corrección de escritura con IA',
   'Sin renovación automática: cuando llega tu fecha de pago, pagas tú con el botón de pago',
   `Si no pagas a tiempo, sigues con acceso ${SUSCRIPCION.diasGracia} días más; después se cierra hasta que pagues. Tu progreso se guarda`];
-const COND_PER = { mensual: '¿No te gustó? Puedes solicitar tu reembolso dentro de 15 días desde la fecha de pago', anual: '¿No te gustó? Puedes solicitar tu reembolso dentro de 15 días desde la fecha de pago; después, el reembolso es proporcional a los meses no usados' };
+const COND_PER = { mensual: '¿No te gustó? Puedes solicitar tu reembolso dentro de 15 días desde la fecha de pago', anual: '¿No te gustó? Puedes solicitar tu reembolso dentro de 15 días desde la fecha de pago' };
 const dinero = n => '$' + (Math.round(n * 100) / 100).toFixed(2).replace('.', ',').replace(/,00$/, '');
 const cursosActivos = () => Object.keys(CURSOS).filter(c => CURSOS[c].activo);
 const listaY = xs => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1];
