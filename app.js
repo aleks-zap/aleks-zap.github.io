@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-22-diseno3';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-22-terminos';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -396,6 +396,8 @@ async function bloqueMaterial(m, { mostrarTexto = true } = {}) {
 }
 
 // ---------------------------------------------------------------- grabador
+// false = los alumnos no graban ni envían audios (Aleks, 22 dic: hasta tener revisión automática). Los ejercicios orales quedan como práctica en voz alta.
+const GRABAR_AUDIO = false;
 function crearGrabador() {
   const cont = h(`<div class="grabador"><button class="btn sec" type="button">🎙 Grabar</button><span class="estado"></span></div>`);
   const btn = cont.querySelector('button'), est = cont.querySelector('.estado');
@@ -520,9 +522,9 @@ async function rOral(c, ej) {
       else el.append(h(`<div class="texto-ru">${esc(t)}</div>`));
     }
   }
-  el.append(h(`<p class="sub">Escucha el audio, repite en voz alta y grábate. Tu profesor escuchará la grabación.</p>`));
-  const g = crearGrabador(); el.append(g.el);
-  if (await pronunciacionActiva()) {
+  el.append(h(`<p class="sub">${GRABAR_AUDIO ? 'Escucha el audio, repite en voz alta y grábate. Tu profesor escuchará la grabación.' : 'Escucha el audio y repite en voz alta.'}</p>`));
+  const g = crearGrabador(); if (GRABAR_AUDIO) el.append(g.el);
+  if (GRABAR_AUDIO && await pronunciacionActiva()) {
     const ref = c.tipo === 'repetir' ? c.elementos.join(' ') : [...el.querySelectorAll('.texto-ru')].map(x => x.textContent).join(' ');
     const caja = h(`<div class="pron"><button class="btn sec" type="button">📊 Evaluar mi pronunciación</button><div class="pron-res"></div></div>`);
     caja.querySelector('button').onclick = async ev => {
@@ -549,12 +551,13 @@ function rAbierta(c, ej) {
   const oral = ej.tipo_ejercicio === 'TE15';
   const el = h(`<div></div>`);
   if (c.preguntas) el.append(h(`<ol>${c.preguntas.map(p => `<li>${esc(p)}</li>`).join('')}</ol>`));
+  if (oral && !GRABAR_AUDIO) el.append(h(`<p class="sub">Di tu respuesta en voz alta.</p>`));
   const ta = h(`<textarea placeholder="${oral ? 'Puedes escribir aquí lo que vas a decir (opcional)' : `Escribe tu respuesta en ${IDIOMA.nombre}`}"></textarea>`);
   el.append(ta);
-  const g = crearGrabador(); if (oral) el.append(g.el);
+  const g = crearGrabador(); if (oral && GRABAR_AUDIO) el.append(g.el);
   return { el, abierta: true, async corregir() {
     const audio = g.blob ? await api.subirGrabacion(g.blob) : null;
-    if (!ta.value.trim() && !audio) throw new Error(oral ? 'Graba tu respuesta o escríbela antes de enviar.' : 'Escribe tu respuesta antes de enviar.');
+    if (!ta.value.trim() && !audio && !(oral && !GRABAR_AUDIO)) throw new Error(oral ? 'Graba tu respuesta o escríbela antes de enviar.' : 'Escribe tu respuesta antes de enviar.');
     if (c.modelo) el.append(h(`<details open><summary>Ejemplo de respuesta</summary><div class="texto-ru">${esc(c.modelo)}</div></details>`));
     return { abierta: true, respuesta: { texto: ta.value }, audio };
   } };
@@ -1468,7 +1471,7 @@ async function vEjercicio(id) {
             espera.replaceWith(r?.feedback ? h(`<div class="regla ia"><b>Comentarios${r.puntaje != null ? ` · ${r.puntaje} %` : ''}</b><div style="white-space:pre-wrap">${fbHtml(r.feedback)}</div></div>`) : h(`<div class="resultado pend">${MSG_IA_PENDIENTE}</div>`));
             if (r?.feedback) registrarProduccion(out.respuesta.texto, r.errores, new Set(), [ej.titulo, ej.instrucciones, ...(c.preguntas || [])].join(' '));   // las palabras que ya da la consigna no cuentan como producidas
           } catch (e) { espera.textContent = MSG_IA_PENDIENTE; }
-        } else res.append(h(`<div class="resultado pend">${out.respuesta?.texto && !ORALES.has(ej.tipo_ejercicio) ? MSG_IA_PENDIENTE : out.audio || out.respuesta?.texto ? 'Enviado. Tu profesora escuchará la grabación.' : 'Práctica registrada.'}</div>`));
+        } else res.append(h(`<div class="resultado pend">${out.respuesta?.texto && !ORALES.has(ej.tipo_ejercicio) ? MSG_IA_PENDIENTE : out.audio ? 'Enviado. Tu profesora escuchará la grabación.' : out.respuesta?.texto ? 'Enviado. Tu profesora revisará tu texto.' : 'Práctica registrada.'}</div>`));
       } else {
         const puntaje = Math.round(100 * out.bien / out.total);
         await api.guardarIntento({ ejercicio_id: id, respuesta: { valores: out.respuesta, detalle: out.detalle }, correcto: puntaje === 100, puntaje, estado: 'corregido' });
