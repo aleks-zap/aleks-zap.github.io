@@ -288,7 +288,7 @@ h1{font-weight:700}h2,h3{font-weight:600}
 body{overflow-x:clip}
 .barra{border-bottom:0;box-shadow:0 1px 0 rgba(31,35,40,.06)}
 .marca{display:inline-flex;align-items:center;gap:10px;font-weight:800;font-size:21px;margin-right:auto}
-.marca .ficha{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:3px;background:var(--acento);color:#fffdf9;font:700 15px/1 Rubik,"Noto Sans Arabic","Noto Sans Hebrew",system-ui,sans-serif;font-style:normal}
+.marca .ficha-logo{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:3px;background:var(--acento);color:#fffdf9;font:700 15px/1 Rubik,"Noto Sans Arabic","Noto Sans Hebrew",system-ui,sans-serif;font-style:normal}
 .barra:has(.sel-curso) .marca span{display:none}
 #curso-sel:empty{display:none}
 .sel-curso{border:0;background:#efe9df;border-radius:6px;padding:6px 10px}
