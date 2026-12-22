@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-22-terminos';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-22-pagos';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -228,6 +228,8 @@ async function crearSupabase() {
     async materialesEsc(id) { return ok(await sb.from('materiales').select('*').eq('curso', C).ilike('escenarios', `%${id}%`).order('id')); },
     async gramatica(lista) { return lista.length ? ok(await sb.from('gramatica').select('id,nombre,descripcion,ejemplo').eq('curso', C).in('id', lista)) : []; },
     async misIntentos() { return todo(() => sb.from('intentos').select('id,ejercicio_id,correcto,puntaje,estado,feedback,respuesta,creado_en').eq('curso', C).eq('alumno_id', sesion.user.id)); },
+    async ultimoPago() { const r = await sb.from('pagos').select('plan,detalle,creado_en').eq('usuario', sesion.user.id).eq('estado', 'aprobado').order('creado_en', { ascending: false }).limit(1); return r.data?.[0] || null; },
+    async cursosConUbicacion() { const r = await sb.from('eventos').select('curso').eq('alumno_id', sesion.user.id).eq('tipo', 'ubicacion'); return [...new Set((r.data || []).map(x => x.curso))]; },
     async guardarIntento(o) { return ok(await sb.from('intentos').insert({ ...o, curso: C }).select().single()); },
     async subirGrabacion(blob) {
       const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
@@ -332,6 +334,7 @@ async function crearDemo() {
     async materialesEsc(id) { return d.materiales.filter(m => ids(m.escenarios).includes(id)); },
     async gramatica(l) { return d.gramatica.filter(g => l.includes(g.id)); },
     async misIntentos() { return intentos; },
+    async ultimoPago() { return null; }, async cursosConUbicacion() { return eventos.some(v => v.tipo === 'ubicacion') ? [CURSO] : []; },
     async guardarIntento(o) { intentos.push({ ...o, creado_en: new Date().toISOString() }); sessionStorage.setItem('demo_intentos', JSON.stringify(intentos)); return o; },
     async subirGrabacion() { return 'demo/grabacion.webm'; },
     async url(bucket, path) { return bucket === 'materiales' ? 'demo/media/' + path : null; },
@@ -999,7 +1002,7 @@ async function progreso() {
   return hechos;
 }
 
-async function cargarModelo(intentos, eventos, oralesZoom = false, quien = perfil) {
+async function cargarModelo(intentos, eventos, oralesZoom = false, quien = perfil, opciones = {}) {
   const [escenarios, ejercicios0, tipos, temas, reglas, voc, formas] = await Promise.all([api.todosEscenarios(), api.ejerciciosLigeros(), api.tipos(), api.temas(),
     reglasCache || api.reglas(), vocabCache || api.vocabUso(), formasCache || fetch(CUR.formas || 'formas.json').then(r => r.ok ? r.json() : { f: {}, m: {} }).catch(() => ({ f: {}, m: {} }))]);
   reglasCache = reglas; vocabCache = voc; formasCache = formas; registrarAudios(ejercicios0);
@@ -1007,6 +1010,7 @@ async function cargarModelo(intentos, eventos, oralesZoom = false, quien = perfi
   const vocab = Object.fromEntries(voc.map(v => [v.id, v]));
   // track por área: el alumno sigue solo su camino (la docente ve todos). «escenarios» que se devuelve es la lista completa, como antes
   const { escenarios: escT, ejercicios } = quien?.rol === 'docente' ? { escenarios, ejercicios: ejercicios0 } : porTrack(escenarios, ejercicios0, trackAlumno(quien));
+  if (opciones.todo) return { m: prepararModelo({ escenarios: escT, ejercicios, tipos, intentos, eventos, reglas, temas, formas, vocab, oralesZoom, iaActiva: ia }), escenarios, vocab };   // ubicación antes de comprar
   if (enPrueba()) {                                                        // prueba gratis: solo las primeras lecciones
     const esc0 = escT.filter(s => LECCIONES_PRUEBA.includes(s.id));
     const ej0 = ejercicios.filter(e => LECCIONES_PRUEBA.includes(e.escenario));
@@ -1195,6 +1199,11 @@ async function vInicio() {
     celebrarNivel(proyeccion(m).logrado || (location.search.includes('demo') && new URLSearchParams(location.search).get('celebrar')), eventos);
     const logrado = proyeccion(m).logrado || (location.search.includes('demo') && new URLSearchParams(location.search).get('celebrar'));
     const [certs, exs] = await Promise.all([api.certificados().catch(() => []), api.examenes().catch(() => [])]);
+    if (perfil?.plan === 'nivel' && perfil.plan_nivel && logrado && idxNivel(logrado) >= idxNivel(perfil.plan_nivel)) {   // nivel comprado y dominado: cómo seguir
+      const sigN = NIVELES_TODOS[idxNivel(perfil.plan_nivel) + 1], venta = sigN && NIVELES_A_LA_VENTA.includes(sigN);
+      $app.append(h(`<div class="tarjeta"><div class="etq">Nivel ${esc(perfil.plan_nivel)} dominado 🎉</div><p>¿Cómo quieres seguir?</p>
+        <div class="acciones">${venta ? `<a class="btn" href="#/pagar?plan=nivel&niveles=${CURSO}:${sigN}">Comprar el nivel ${sigN}</a>` : ''}<a class="btn ${venta ? 'sec' : ''}" href="#/planes">Suscripción o más idiomas</a></div></div>`));
+    }
     for (const c of certs) $app.append(h(`<a class="fila cert-fila" href="#/certificado/${esc(c.codigo)}"><div class="txt"><b>📜 Certificado de nivel ${esc(c.nivel)}</b><small>Código ${esc(c.codigo)} · ver e imprimir</small></div></a>`));
     if (logrado && !certs.some(c => c.nivel === logrado) && !planConCertificado()) {
       $app.append(h(`<div class="tarjeta"><div class="etq">Examen de suficiencia · ${esc(logrado)}</div><p>Ya dominas el nivel ${esc(logrado)}. 🎉 El examen y el certificado son parte del plan <b>Pro</b>, que estará disponible muy pronto.</p></div>`));
@@ -1211,7 +1220,7 @@ async function vInicio() {
     card.append(h(`<p class="instr">¡Buen trabajo por hoy! 💪</p>`));
     card.append(h(`<p>Tienes bastante vocabulario y gramática por repasar, así que por hoy no agregamos material nuevo: así lo que aprendiste se queda contigo. Mañana empezarás con el repaso y luego seguirás avanzando.</p>`));
   } else if (sig.tipo === 'fin' && perfil?.plan === 'gratuito') card.append(h(`<p class="instr">¡Terminaste todas las lecciones del nivel ${esc(perfil.plan_nivel || '')}! 🎉 Sigue con tu repaso diario para dominarlo.</p>`));
-  else if (sig.tipo === 'fin' && perfil?.plan === 'nivel') card.append(h(`<p class="instr">¡Terminaste todas las lecciones del nivel ${esc(perfil.plan_nivel || '')}! 🎉 Sigue con tu repaso diario para dominarlo.</p><div class="acciones"><a class="btn sec" href="#/planes">Ver el siguiente nivel</a></div>`));
+  else if (sig.tipo === 'fin' && perfil?.plan === 'nivel') card.append(h(`<p class="instr">¡Terminaste todas las lecciones del nivel ${esc(perfil.plan_nivel || '')}! 🎉 Sigue con tu repaso diario para dominarlo: cuando lo domines podrás pasar al siguiente nivel.</p>`));
   else if (sig.tipo === 'fin') card.append(h(`<p class="instr">${proyeccion(m).logrado && !proyeccion(m).nivel ? '¡Completaste todo el contenido disponible! 🎉 Pronto habrá más lecciones.' : 'Ya hiciste todas las lecciones disponibles. 🎉 Sigue con tu repaso diario: así llegarás a dominar el nivel.'}</p>`));
   else if (sig.tipo === 'elegir') {
     card.append(h(`<p class="instr">¡Terminaste esta etapa! 🎉 ¿Con qué situación quieres seguir?</p>`));
@@ -1570,9 +1579,11 @@ function preguntaUbicacion() {
 async function vUbicacion() {
   nav('inicio');
   $app.innerHTML = `<p class="cargando">Preparando la prueba…</p>`;
+  // ?compra=1&niveles=ru:A1,…: prueba antes de comprar un nivel. Mide con todas las lecciones del curso y al final recomienda un nivel
+  const qU = new URLSearchParams(location.hash.split('?')[1] || ''), compra = qU.get('compra') === '1', nivelesCompra = qU.get('niveles') || '';
   const [intentos, eventos] = await Promise.all([api.misIntentos(), api.misEventos()]);
-  if (eventos.some(v => v.tipo === 'ubicacion')) { location.hash = '#/'; return; }
-  const { m } = await cargarModelo(intentos, eventos, !!perfil?.orales_zoom);
+  if (eventos.some(v => v.tipo === 'ubicacion')) { location.hash = compra ? `#/pagar?plan=nivel&niveles=${encodeURIComponent(nivelesCompra)}` : '#/'; return; }
+  const { m } = await cargarModelo(intentos, eventos, !!perfil?.orales_zoom, perfil, { todo: compra });
   const pan = panorama(m);
   // Banco propio de la prueba (ubicacion.json): grupos de lecciones en orden del curso, preguntas de opción múltiple
   // con instrucción clara. Solo cuentan los grupos cuyas lecciones tiene el plan del alumno.
@@ -1590,8 +1601,14 @@ async function vUbicacion() {
     <p>Tiene dos partes:</p><ol><li><b>Preguntas</b> (unos ${MAX_MIN} minutos, ${SEG} segundos por pregunta): saltan de lo más fácil a lo más difícil y se detienen solas cuando encuentran tu nivel.</li><li><b>Texto «Sobre mí»</b> (10 minutos): escribe en ${IDIOMA.nombre} todo lo que puedas sobre ti.</li></ol>
     <div class="aviso-prueba"><p><b>Importante: hazla sin ayuda.</b> No uses diccionarios, traductores, inteligencia artificial ni otras herramientas externas. La prueba decide desde qué lección empiezas: si te ayudas, te ubicará en lecciones demasiado difíciles, te saltarás cosas que aún no sabes y te costará más aprender después.</p>
     <p>Por el mismo motivo, <b>si no sabes una respuesta, pulsa «No lo sé»</b>. No adivines: un «no sé» honesto vale más que un acierto por suerte.</p></div>
-    <div class="acciones"><button class="btn" type="button">Empezar</button><a class="btn sec" href="#/">Ahora no</a></div></div>`);
+    <div class="acciones"><button class="btn" type="button">Empezar</button>${compra ? '<button class="btn sec" type="button" data-cero>Empiezo desde cero</button>' : ''}<a class="btn sec" href="${compra ? '#/planes' : '#/'}">Ahora no</a></div></div>`);
+  if (compra) intro.querySelector('h1').after(h(`<p>Antes de comprar un nivel de ${esc(IDIOMA.nombre)}, la prueba te dice cuál te corresponde.</p>`));
   intro.querySelector('button').onclick = () => siguiente();
+  intro.querySelector('[data-cero]')?.addEventListener('click', async ev => {
+    ev.target.disabled = true;
+    try { await api.registrar('ubicacion', ['no']); guardarRecomendado(CURSO, NIVELES_A_LA_VENTA[0] || 'A1'); location.hash = hashCompraNivel(nivelesCompra, NIVELES_A_LA_VENTA[0] || 'A1'); }
+    catch { ev.target.disabled = false; }
+  });
   $app.innerHTML = ''; $app.append(intro);
   let reloj = null;
   function cerrarGrupo(aprobado) {
@@ -1657,6 +1674,7 @@ async function vUbicacion() {
             if (dominadas.length) await api.registrar('ubicacion', ['R:' + dominadas.join(',')]);
           } catch { /* sin IA: vale solo la parte 1 */ }
         }
+        if (compra) return finUbicacionCompra(eEntrada ? (eEntrada.nivel || 'A1') : null, nivelesCompra);
         $app.innerHTML = `<div class="tarjeta"><h1>¡Listo! 🎉</h1>${saltadas.length
           ? `<p>${eEntrada ? `Empiezas en <b>${esc(prueba.entrada)}</b>` : 'Ya dominas todas las lecciones disponibles: seguirás con tu repaso diario'}. Damos por sabidas las palabras y reglas de ${saltadas.length === 1 ? 'la lección anterior' : `las ${saltadas.length} lecciones anteriores`}: si más adelante te equivocas en alguna, te la volvemos a presentar y la repasamos contigo.</p>`
           : `<p>Empiezas desde la primera lección: así construyes una base sólida.</p>`}
@@ -2828,8 +2846,52 @@ document.addEventListener('click', ev => {
   sec.scrollIntoView({ behavior: 'smooth' });
 });
 // Página «Tu plan»: resumen del plan elegido (el pago en línea se conectará aquí)
-function vPagar() {
+// ================================================================ un pago a la vez y nivel recomendado
+const idxNivel = nv => NIVELES_TODOS.indexOf(nv);
+const claveRec = c => `abece_rec_${sesion?.user?.id || 'anon'}_${c}`;
+function guardarRecomendado(c, nv) { try { localStorage.setItem(claveRec(c), nv); } catch {} }
+function recomendado(c) { try { return localStorage.getItem(claveRec(c)); } catch { return null; } }
+// enlace a «Tu plan» con el nivel del curso actual cambiado (los demás idiomas del pedido quedan igual)
+function hashCompraNivel(niveles, nv) {
+  const lista = String(niveles || '').split(',').filter(Boolean).map(x => x.split(':')).filter(([c]) => c !== CURSO);
+  return `#/pagar?plan=nivel&niveles=${encodeURIComponent([[CURSO, nv], ...lista].map(x => x.join(':')).join(','))}`;
+}
+function finUbicacionCompra(nv, niveles) {
+  if (nv) guardarRecomendado(CURSO, nv);
+  const aLaVenta = nv && NIVELES_A_LA_VENTA.includes(nv);
+  const pasado = !nv || (NIVELES_A_LA_VENTA.length && idxNivel(nv) > idxNivel(NIVELES_A_LA_VENTA[NIVELES_A_LA_VENTA.length - 1]));
+  $app.innerHTML = `<div class="tarjeta"><h1>${nv ? `Tu nivel recomendado: ${esc(nv)}` : 'Ya dominas lo que hay a la venta'}</h1>
+    ${aLaVenta ? `<p>Según la prueba, te conviene empezar por el nivel ${esc(nv)} de ${esc(IDIOMA.nombre)}.</p><div class="acciones"><a class="btn" href="${hashCompraNivel(niveles, nv)}">Comprar el nivel ${esc(nv)}</a><a class="btn sec" href="#/planes">Ver otros planes</a></div>`
+      : `<p>${pasado ? 'Los niveles de este idioma que hoy se venden por separado te quedarían fáciles.' : `El nivel ${esc(nv)} todavía no se vende por separado.`} Puedes aprender con una suscripción, que incluye todos los niveles disponibles.</p><div class="acciones"><a class="btn" href="#/planes">Ver planes</a></div>`}</div>`;
+}
+// ¿Puede pagar ahora? Con una suscripción vigente, desde 5 días antes de su fecha de pago; con un nivel comprado, cuando lo domina
+async function bloqueoPago() {
+  if (!sesion || !perfil || perfil.rol === 'docente') return null;
+  const ahora = new Date();
+  for (const mt of perfil.matriculas || []) {
+    if (!['plataforma', 'pro'].includes(mt.plan) || !mt.plan_hasta) continue;
+    const desde = new Date(mt.plan_hasta + 'T00:00:00'); desde.setDate(desde.getDate() - 5);
+    if (ahora < desde) return { tipo: 'suscripcion', hasta: mt.plan_hasta, desde };
+  }
+  if (perfil.plan === 'nivel' && perfil.plan_nivel) {
+    try {
+      const [ints, evs] = await Promise.all([api.misIntentos(), api.misEventos()]);
+      const { m } = await cargarModelo(ints, evs, !!perfil?.orales_zoom);
+      const lg = proyeccion(m).logrado;
+      if (!lg || idxNivel(lg) < idxNivel(perfil.plan_nivel)) return { tipo: 'nivel', nivel: perfil.plan_nivel };
+    } catch { return { tipo: 'nivel', nivel: perfil.plan_nivel }; }
+  }
+  return null;
+}
+
+async function vPagar() {
   nav();
+  if (sesion) {
+    const b = await bloqueoPago();
+    const f = d => new Date(d).toLocaleDateString('es', { day: 'numeric', month: 'long' });
+    if (b?.tipo === 'suscripcion') { $app.innerHTML = `<div class="tarjeta"><h1>Tu suscripción está al día</h1><p>Está pagada hasta el ${f(b.hasta + 'T12:00:00')}. Desde el ${f(b.desde)} podrás renovarla, cambiar a mensual o anual, o sumar idiomas.</p><div class="acciones"><a class="btn" href="#/">Ir a mis lecciones</a></div></div>`; return; }
+    if (b?.tipo === 'nivel') { $app.innerHTML = `<div class="tarjeta"><h1>Ya tienes el nivel ${esc(b.nivel)}</h1><p>Cuando domines el nivel ${esc(b.nivel)} de ${esc(IDIOMA.nombre)}, podrás comprar el siguiente, sumar otros idiomas o pasarte a una suscripción.</p><div class="acciones"><a class="btn" href="#/">Ir a mis lecciones</a></div></div>`; return; }
+  } else if (PAGOS?.activo) sessionStorage.setItem('volver', location.hash);   // tras entrar o crear la cuenta vuelve aquí
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   const plan = q.get('plan') || 'mensual';
   const per = plan === 'anual' ? 'anual' : 'mensual';
@@ -2850,6 +2912,32 @@ function vPagar() {
     ${sesion ? '' : enLinea ? `<p>Para pagar, entra a tu cuenta o créala gratis.</p><div class="acciones"><a class="btn" href="#/entrar">Entrar</a><a class="btn sec" href="#/registro">Crear cuenta</a></div>`
       : `<p>Mientras tanto, crea tu cuenta gratis y empieza con la primera lección: tu progreso se guarda.</p><div class="acciones"><a class="btn" href="#/registro">Crear cuenta</a><a class="btn sec" href="#/entrar">Ya tengo cuenta</a></div>`}
     <p class="sub"><a href="#/planes">← Ver todos los planes</a></p></div>`;
+  if (enLinea && sesion && plan === 'nivel' && perfil?.rol !== 'docente') {
+    // prueba de ubicación antes de comprar un nivel (una por idioma)
+    const hechos = await api.cursosConUbicacion().catch(() => [CURSO]);
+    const faltan = niveles.map(([c]) => c).filter(c => !hechos.includes(c));
+    if (faltan.length) {
+      const pedidoTxt = niveles.map(x => x.join(':')).join(',');
+      const ir = c => c === CURSO ? `#/ubicacion?compra=1&niveles=${encodeURIComponent(pedidoTxt)}` : null;
+      $app.querySelector('.tarjeta').innerHTML = `<h1>Antes de comprar: prueba de ubicación</h1>
+        <p>La prueba te dice qué nivel te corresponde, para que no pagues por uno demasiado fácil o difícil. Son unos minutos de preguntas y un texto corto sobre ti.</p>
+        <div class="acciones">${faltan.map(c => ir(c) ? `<a class="btn" href="${ir(c)}">Hacer la prueba de ${esc(CURSOS[c].idioma.nombre)}</a>`
+          : `<a class="btn sec" href="${enlaceCurso(c)}#/ubicacion?compra=1&niveles=${encodeURIComponent(pedidoTxt)}">Hacer la prueba de ${esc(CURSOS[c].idioma.nombre)}</a>`).join('')}</div>
+        <p class="sub"><a href="#/planes">← Ver todos los planes</a></p>`;
+      return;
+    }
+    // eligió otro nivel que el recomendado: se confirma antes de pagar
+    const distintos = niveles.filter(([c, nv]) => recomendado(c) && recomendado(c) !== nv && (CURSOS[c].nivelesALaVenta || []).includes(recomendado(c)));
+    if (distintos.length && sessionStorage.getItem('nivel_confirmado') !== location.hash) {
+      const [c, nv] = distintos[0], rec = recomendado(c);
+      const caja = h(`<div class="aviso-prueba"><p><b>La prueba de ubicación te recomienda el nivel ${esc(rec)} de ${esc(CURSOS[c].idioma.nombre)}, y elegiste el ${esc(nv)}.</b></p>
+        <p>Si estudias un nivel que no te corresponde, las lecciones pueden resultarte demasiado fáciles o demasiado difíciles, y podrías pagar por algo que no necesitas. ¿Confirmas que quieres el nivel ${esc(nv)}?</p>
+        <div class="acciones"><button class="btn sec" type="button" data-si>Sí, quiero el nivel ${esc(nv)}</button><a class="btn" href="#/pagar?plan=nivel&niveles=${encodeURIComponent(niveles.map(([cc, nn]) => cc === c ? `${cc}:${rec}` : `${cc}:${nn}`).join(','))}">Cambiar al nivel ${esc(rec)}</a></div></div>`);
+      const pago = $app.querySelector('[data-pp-acepto]');
+      pago.hidden = true; pago.before(caja);
+      caja.querySelector('[data-si]').onclick = () => { sessionStorage.setItem('nivel_confirmado', location.hash); caja.remove(); pago.hidden = false; };
+    }
+  }
   if (enLinea && sesion) {        // sin marcar la casilla no se abre la Cajita (la función «pago» también rechaza el pago sin esta versión)
     const pedido = plan === 'nivel' ? { plan, niveles } : { plan: per, idiomas: ids };
     const caja = $app.querySelector('[data-pp-acepto]'), c = caja.querySelector('input'), b = caja.querySelector('button');
@@ -2894,6 +2982,7 @@ async function vConfirmarPago() {
   try { r = await api.pago({ accion: 'confirmar', id, clientTransactionId }); } catch (e) { r = { estado: 'error', mensaje: e.message }; }
   const curso = r.detalle?.idiomas?.[0] || r.detalle?.niveles?.[0]?.[0];
   if (r.estado === 'aprobado') {
+    try { Object.keys(localStorage).filter(k => k.startsWith('abece_rec_')).forEach(k => localStorage.removeItem(k)); sessionStorage.removeItem('nivel_confirmado'); } catch {}
     $app.innerHTML = `<div class="tarjeta"><h1>¡Pago recibido! 🎉</h1><p>${r.activado === false ? 'Tu pago se aprobó. Tu profesora activará tu plan en breve.' : 'Tu plan ya está activo.'}</p>
       <div class="acciones"><button class="btn" type="button">Ir a mis lecciones</button></div></div>`;
     $app.querySelector('button').onclick = () => { if (curso && curso !== CURSO && CURSOS[curso]) cambiarCurso(curso); else { location.hash = '#/'; location.reload(); } };
@@ -2968,9 +3057,20 @@ function avisoPago() {
   const hasta = new Date(perfil.plan_hasta + 'T23:59:59'), fin = finGracia(perfil.plan_hasta), ahora = new Date(), dias = Math.ceil((hasta - ahora) / 864e5);
   const f = d => d.toLocaleDateString('es', { day: 'numeric', month: 'long' });
   if (ahora > fin) return null;
-  if (ahora > hasta) return h(`<div class="tarjeta aviso-pago vencido"><b>Tu fecha de pago fue el ${f(hasta)}.</b> Sigues con acceso hasta el ${f(fin)}; si pagas antes, no pierdes nada.<div class="acciones"><a class="btn" href="#/planes">Pagar</a></div></div>`);
-  if (dias <= 5) return h(`<div class="tarjeta aviso-pago"><b>Tu fecha de pago es el ${f(hasta)}.</b> La suscripción no se renueva sola: paga con el botón cuando quieras antes de esa fecha.<div class="acciones"><a class="btn sec" href="#/planes">Pagar</a></div></div>`);
-  return null;
+  if (ahora <= hasta && dias > 5) return null;
+  // renovar el mismo plan (mensual o anual, con los mismos idiomas) o cambiarlo: sumar idiomas, pasar a anual o a un nivel
+  const subs = (perfil.matriculas || []).filter(x => ['plataforma', 'pro'].includes(x.plan) && x.plan_hasta && CURSOS[x.curso]?.activo).map(x => x.curso);
+  const ids = subs.length ? subs : [CURSO];
+  const acciones = `<div class="acciones"><a class="btn" data-renovar href="#/pagar?plan=mensual&idiomas=${ids.join(',')}">Renovar</a><a class="btn sec" href="#/planes">Cambiar plan o sumar idiomas</a></div>`;
+  const el = ahora > hasta
+    ? h(`<div class="tarjeta aviso-pago vencido"><b>Tu fecha de pago fue el ${f(hasta)}.</b> Sigues con acceso hasta el ${f(fin)}; si pagas antes, no pierdes nada.${acciones}</div>`)
+    : h(`<div class="tarjeta aviso-pago"><b>Tu fecha de pago es el ${f(hasta)}.</b> La suscripción no se renueva sola: renuévala cuando quieras antes de esa fecha, o cámbiala.${acciones}</div>`);
+  api.ultimoPago?.().then(up => {              // «Renovar» repite el último plan pagado (mensual o anual, con sus idiomas)
+    if (!up || !['mensual', 'anual'].includes(up.plan)) return;
+    const ii = (up.detalle?.idiomas || []).filter(c => CURSOS[c]?.activo);
+    el.querySelector('[data-renovar]').href = `#/pagar?plan=${up.plan}&idiomas=${(ii.length ? ii : ids).join(',')}`;
+  }).catch(() => {});
+  return el;
 }
 function enPrueba() {
   if (!perfil || perfil.rol === 'docente') return false;
@@ -3489,6 +3589,7 @@ async function iniciar() {
       } else if (suyos.length) return cambiarCurso(suyos[0]);
     }
     if (perfil?.rol !== 'docente' && !CUR.activo) { const otro = (perfil.matriculas || []).map(m => m.curso).find(c => CURSOS[c]?.activo) || Object.keys(CURSOS).find(c => CURSOS[c].activo); if (otro) return cambiarCurso(otro); }
+    { const v = sessionStorage.getItem('volver'); if (v) { sessionStorage.removeItem('volver'); history.replaceState(null, '', location.pathname + location.search + v); } }
     if (perfil?.rol !== 'docente') {
       try { const a = await api.misAceptaciones(); perfil.faltaTerminos = !a.some(x => x.documento === 'cuenta' && x.version === TERMINOS_CUENTA); }
       catch { /* tabla aún no creada (SQL 20): no se bloquea */ }
