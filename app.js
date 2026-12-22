@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-19e';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-22a';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -2805,9 +2805,10 @@ function vPagar() {
     : `Suscripción ${per} · ${listaY(ids.map(c => CURSOS[c].idioma.nombre))} · ${dinero(p.total)}${per === 'anual' ? ' / año' : ' / mes'}`;
   const aviso = plan === 'nivel' ? `<p class="sub">La compra de un nivel cubre solo las lecciones de ese nivel (${esc(nivel)}), sin vencimiento, mientras la plataforma esté en funcionamiento. Después del pago puedes hacer una prueba de ubicación: si ya dominas parte del nivel, empiezas desde ese punto y el precio es el mismo; si tu nivel es otro, puedes cambiar de nivel antes de empezar o pedir el reembolso dentro de 15 días.</p>`
     : `<ul class="cond">${[...COND, COND_PER[per]].map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
-  const enLinea = PAGOS?.activo && (plan === 'nivel' ? niveles.length > 0 : ids.length > 0);
+  const deprueba = !PAGOS?.activo && PAGOS?.prueba && (perfil?.rol === 'docente' || q.get('prueba') === '1');
+  const enLinea = (PAGOS?.activo || deprueba) && (plan === 'nivel' ? niveles.length > 0 : ids.length > 0);
   $app.innerHTML = `<div class="tarjeta"><h1>Tu plan</h1><p><b>${esc(desc)}</b></p>${aviso}
-    ${!enLinea ? '<p>El pago en línea estará disponible muy pronto.</p>' : sesion ? '<div id="pp-button"></div><p class="sub" data-pp-estado>Preparando el pago…</p>' : ''}
+    ${!enLinea ? '<p>El pago en línea estará disponible muy pronto.</p>' : sesion ? `${deprueba ? '<p class="sub">Modo de prueba: los alumnos todavía no ven este pago.</p>' : ''}<div id="pp-button"></div><p class="sub" data-pp-estado>Preparando el pago…</p>` : ''}
     ${sesion ? '' : enLinea ? `<p>Para pagar, entra a tu cuenta o créala gratis.</p><div class="acciones"><a class="btn" href="#/entrar">Entrar</a><a class="btn sec" href="#/registro">Crear cuenta</a></div>`
       : `<p>Mientras tanto, crea tu cuenta gratis y empieza con la primera lección: tu progreso se guarda.</p><div class="acciones"><a class="btn" href="#/registro">Crear cuenta</a><a class="btn sec" href="#/entrar">Ya tengo cuenta</a></div>`}
     <p class="sub"><a href="#/planes">← Ver todos los planes</a></p></div>`;

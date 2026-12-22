@@ -19,7 +19,9 @@ export const MARCA = 'Abecé';
 
 // Pago en línea con la Cajita de Payphone (función «pago» en Supabase; el monto se calcula allá, con los mismos precios de SUSCRIPCION).
 //   activo: false = «Tu plan» dice que el pago en línea llega pronto; true = muestra la Cajita de Payphone al alumno con sesión
-export const PAGOS = { activo: false };
+//   prueba: true = aunque activo sea false, la Cajita aparece para la docente y para quien abra «Tu plan» con &prueba=1 en el enlace
+//           (ej. #/pagar?plan=mensual&idiomas=ru&prueba=1). Sirve para probar en abece.ec sin abrir los pagos al público.
+export const PAGOS = { activo: false, prueba: true };
 
 // Biblioteca de lectura: libros en el idioma de cada curso (se suben en «Biblioteca», menú de la docente).
 //   alumnos:          false = solo la docente la ve (en preparación); true = al terminar una lección, el alumno ve «O puedes leer un libro:»
