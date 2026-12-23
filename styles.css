@@ -361,3 +361,6 @@ body{overflow-x:clip}
   .con-sesion .reportar{bottom:78px}
   .con-sesion .barra{flex-wrap:nowrap}
 }
+/* regalos: código para compartir */
+.codigo-regalo{font-size:28px;letter-spacing:.12em;margin:8px 0}
+.regalo-opcion{margin-bottom:12px}

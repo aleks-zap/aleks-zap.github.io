@@ -3,7 +3,7 @@ import { prepararModelo, estadoAlumno, siguienteTarea, etiquetaTema, panorama, r
 let vocabCache = null, formasCache = null;
 let reglasCache = null;
 
-const VERSION_APP = '2026-12-22-pagos';   // cambia junto con version.json en cada publicación
+const VERSION_APP = '2026-12-23-regalos';   // cambia junto con version.json en cada publicación
 // ---------------------------------------------------------------- curso actual (un solo sitio para todos los idiomas)
 // Se elige por el enlace (?curso=ingles), por el último curso abierto en este dispositivo o, si no, el primero activo.
 // Cambiar de curso recarga la página: todo lo que sigue se arma para un solo curso a la vez.
@@ -229,6 +229,7 @@ async function crearSupabase() {
     async gramatica(lista) { return lista.length ? ok(await sb.from('gramatica').select('id,nombre,descripcion,ejemplo').eq('curso', C).in('id', lista)) : []; },
     async misIntentos() { return todo(() => sb.from('intentos').select('id,ejercicio_id,correcto,puntaje,estado,feedback,respuesta,creado_en').eq('curso', C).eq('alumno_id', sesion.user.id)); },
     async ultimoPago() { const r = await sb.from('pagos').select('plan,detalle,creado_en').eq('usuario', sesion.user.id).eq('estado', 'aprobado').order('creado_en', { ascending: false }).limit(1); return r.data?.[0] || null; },
+    async misRegalos() { const r = await sb.from('regalos').select('codigo,plan,detalle,estado,vence_en,creado_en,canjeado_en').eq('comprador', sesion.user.id).order('creado_en', { ascending: false }); return r.data || []; },
     async cursosConUbicacion() { const r = await sb.from('eventos').select('curso').eq('alumno_id', sesion.user.id).eq('tipo', 'ubicacion'); return [...new Set((r.data || []).map(x => x.curso))]; },
     async guardarIntento(o) { return ok(await sb.from('intentos').insert({ ...o, curso: C }).select().single()); },
     async subirGrabacion(blob) {
@@ -334,7 +335,7 @@ async function crearDemo() {
     async materialesEsc(id) { return d.materiales.filter(m => ids(m.escenarios).includes(id)); },
     async gramatica(l) { return d.gramatica.filter(g => l.includes(g.id)); },
     async misIntentos() { return intentos; },
-    async ultimoPago() { return null; }, async cursosConUbicacion() { return eventos.some(v => v.tipo === 'ubicacion') ? [CURSO] : []; },
+    async ultimoPago() { return null; }, async misRegalos() { return []; }, async cursosConUbicacion() { return eventos.some(v => v.tipo === 'ubicacion') ? [CURSO] : []; },
     async guardarIntento(o) { intentos.push({ ...o, creado_en: new Date().toISOString() }); sessionStorage.setItem('demo_intentos', JSON.stringify(intentos)); return o; },
     async subirGrabacion() { return 'demo/grabacion.webm'; },
     async url(bucket, path) { return bucket === 'materiales' ? 'demo/media/' + path : null; },
@@ -1580,9 +1581,9 @@ async function vUbicacion() {
   nav('inicio');
   $app.innerHTML = `<p class="cargando">Preparando la prueba…</p>`;
   // ?compra=1&niveles=ru:A1,…: prueba antes de comprar un nivel. Mide con todas las lecciones del curso y al final recomienda un nivel
-  const qU = new URLSearchParams(location.hash.split('?')[1] || ''), compra = qU.get('compra') === '1', nivelesCompra = qU.get('niveles') || '';
+  const qU = new URLSearchParams(location.hash.split('?')[1] || ''), canjeCod = qU.get('canje') || '', compra = qU.get('compra') === '1' || !!canjeCod, nivelesCompra = qU.get('niveles') || '';
   const [intentos, eventos] = await Promise.all([api.misIntentos(), api.misEventos()]);
-  if (eventos.some(v => v.tipo === 'ubicacion')) { location.hash = compra ? `#/pagar?plan=nivel&niveles=${encodeURIComponent(nivelesCompra)}` : '#/'; return; }
+  if (eventos.some(v => v.tipo === 'ubicacion')) { location.hash = canjeCod ? `#/canjear?codigo=${encodeURIComponent(canjeCod)}` : compra ? `#/pagar?plan=nivel&niveles=${encodeURIComponent(nivelesCompra)}` : '#/'; return; }
   const { m } = await cargarModelo(intentos, eventos, !!perfil?.orales_zoom, perfil, { todo: compra });
   const pan = panorama(m);
   // Banco propio de la prueba (ubicacion.json): grupos de lecciones en orden del curso, preguntas de opción múltiple
@@ -1674,6 +1675,7 @@ async function vUbicacion() {
             if (dominadas.length) await api.registrar('ubicacion', ['R:' + dominadas.join(',')]);
           } catch { /* sin IA: vale solo la parte 1 */ }
         }
+        if (canjeCod) { guardarRecomendado(CURSO, eEntrada ? (eEntrada.nivel || 'A1') : (NIVELES_A_LA_VENTA[NIVELES_A_LA_VENTA.length - 1] || 'A1')); location.hash = `#/canjear?codigo=${encodeURIComponent(canjeCod)}`; return; }
         if (compra) return finUbicacionCompra(eEntrada ? (eEntrada.nivel || 'A1') : null, nivelesCompra);
         $app.innerHTML = `<div class="tarjeta"><h1>¡Listo! 🎉</h1>${saltadas.length
           ? `<p>${eEntrada ? `Empiezas en <b>${esc(prueba.entrada)}</b>` : 'Ya dominas todas las lecciones disponibles: seguirás con tu repaso diario'}. Damos por sabidas las palabras y reglas de ${saltadas.length === 1 ? 'la lección anterior' : `las ${saltadas.length} lecciones anteriores`}: si más adelante te equivocas en alguna, te la volvemos a presentar y la repasamos contigo.</p>`
@@ -2705,6 +2707,7 @@ const NIVELES_TODOS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 const COND = ['Todas las lecciones de los niveles ya disponibles; avanzas en orden según tu progreso', 'Repaso diario y corrección de escritura con IA',
   'Sin renovación automática: cuando llega tu fecha de pago, pagas tú con el botón de pago',
   `Si no pagas a tiempo, sigues con acceso ${SUSCRIPCION.diasGracia} días más; después se cierra hasta que pagues. Tu progreso se guarda`];
+const COND_REGALO = 'Recibes un código para compartir; vale 12 meses y el plan empieza el día en que se canjea';
 const COND_PER = { mensual: '¿No te gustó? Puedes solicitar tu reembolso dentro de 15 días desde la fecha de pago', anual: '¿No te gustó? Puedes solicitar tu reembolso dentro de 15 días desde la fecha de pago' };
 const dinero = n => '$' + (Math.round(n * 100) / 100).toFixed(2).replace('.', ',').replace(/,00$/, '');
 const cursosActivos = () => Object.keys(CURSOS).filter(c => CURSOS[c].activo);
@@ -2735,13 +2738,14 @@ function precioNiveles(n) {
 // Planes: 1) ¿uno o varios idiomas? → cuáles; 2) ¿suscripción o un nivel completo? → las opciones de lo elegido
 function seccionPlanes() {
   const activos = cursosPublicos();
-  const el = h(`<div class="tarjeta planes-form"><h3 style="margin-top:0">¿Quieres aprender uno o varios idiomas?</h3>
+  const el = h(`<div class="tarjeta planes-form"><label class="acepto regalo-opcion"><input type="checkbox" data-regalo style="width:auto;margin-top:4px"> <span>Es un regalo para otra persona 🎁</span></label><h3 style="margin-top:0" data-preg>¿Quieres aprender uno o varios idiomas?</h3>
     <div class="acciones opciones-cant"><button class="btn sec" type="button" data-cant="1">Un idioma</button>${activos.length > 1 ? '<button class="btn sec" type="button" data-cant="n">Varios idiomas</button>' : ''}</div>
     <div data-idiomas></div><div data-modo hidden><h3>¿Prefieres una suscripción mensual o pagar una sola vez por un nivel completo?</h3>
     <div class="acciones opciones-modo"><button class="btn sec" type="button" data-m="sus">Suscripción</button><button class="btn sec" type="button" data-m="nivel">Un nivel completo</button></div></div>
     <div data-res></div></div>`);
   const $id = el.querySelector('[data-idiomas]'), $modo = el.querySelector('[data-modo]'), $res = el.querySelector('[data-res]');
   let cant = null, modo = null;
+  const $reg = el.querySelector('[data-regalo]'), esRegalo = () => $reg.checked, rg = () => esRegalo() ? '&regalo=1' : '';
   const elegidos = () => [...$id.querySelectorAll('input:checked')].map(x => x.value);
   const nombreI = c => CURSOS[c].idioma.nombreSistema;
   const pintarSus = ids => {
@@ -2750,13 +2754,19 @@ function seccionPlanes() {
       const nota = per === 'anual' ? `equivale a ${dinero(p.porMes)} al mes${p.ahorro > 0 ? ` (ahorras ${p.ahorro} %)` : ''}` : n > 1 ? `${Math.round(p.d * 100)} % de descuento por ${n} idiomas` : 'Pagas mes a mes';
       return `<div class="plan ${per === 'anual' ? 'dest' : ''}"><div class="etq">${per === 'anual' ? 'Pago anual' : 'Pago mensual'}</div><h3>${n > 1 ? `${n} idiomas` : esc(CURSOS[ids[0]].nombreCurso)}</h3>
         <div class="precio">${dinero(p.total)}<span>${per === 'anual' ? ' / año' : ' / mes'}</span></div><div class="sub">${esc(nota)}</div>
-        <ul><li>${esc(COND_PER[per])}</li></ul><a class="btn" href="#/pagar?plan=${per}&idiomas=${ids.join(',')}">Elegir</a></div>`; };
+        <ul><li>${esc(esRegalo() ? COND_REGALO : COND_PER[per])}</li></ul><a class="btn" href="#/pagar?plan=${per}&idiomas=${ids.join(',')}${rg()}">${esRegalo() ? 'Regalar' : 'Elegir'}</a></div>`; };
     $res.innerHTML = `<div class="planes">${tarjeta('mensual')}${tarjeta('anual')}</div><ul class="cond">${COND.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
   };
   const pintarNivel = ids => {
     const conVenta = ids.filter(c => (CURSOS[c].nivelesALaVenta || []).length), sinVenta = ids.filter(c => !conVenta.includes(c));
     const aviso = sinVenta.length ? `<p class="sub">${esc(listaY(sinVenta.map(nombreI)))}: sus niveles todavía no se venden por separado. Por ahora ${sinVenta.length > 1 ? 'se aprenden' : 'se aprende'} con suscripción.</p>` : '';
     if (!conVenta.length) { $res.innerHTML = aviso; return; }
+    if (esRegalo()) {                 // regalo de un nivel: uno por idioma; el nivel lo elige quien lo recibe, con su prueba de ubicación
+      $res.innerHTML = `${aviso}<div class="planes">${conVenta.map(c => `<div class="plan dest"><div class="etq">Regalo · pago único</div><h3>Un nivel completo de ${esc(nombreI(c))}</h3>
+        <div class="precio">${dinero(precioNiveles(1).total)}</div><div class="sub">Quien lo recibe hace la prueba de ubicación y elige su nivel</div>
+        <ul><li>${esc(COND_REGALO)}</li></ul><a class="btn" href="#/pagar?plan=nivel&idiomas=${c}&regalo=1">Regalar</a></div>`).join('')}</div>`;
+      return;
+    }
     $res.innerHTML = `${aviso}<div class="elegir-niveles">${conVenta.map(c => `<label>${bandera(c)} ${esc(nombreI(c))}: <select data-c="${c}">${NIVELES_TODOS.map(nv => { const ok = CURSOS[c].nivelesALaVenta.includes(nv);
       return `<option value="${nv}" ${ok ? '' : 'disabled'}>${nv}${ok ? '' : ' (próximamente)'}</option>`; }).join('')}</select></label>`).join('')}</div><div data-nv></div>`;
     const sels = [...$res.querySelectorAll('select')];
@@ -2778,6 +2788,7 @@ function seccionPlanes() {
     if (!modo) { $res.innerHTML = ''; return; }
     if (modo === 'sus') pintarSus(ids); else pintarNivel(ids);
   };
+  $reg.onchange = () => { el.querySelector('[data-preg]').textContent = esRegalo() ? '¿Qué idioma quieres regalar? ¿Uno o varios?' : '¿Quieres aprender uno o varios idiomas?'; pintar(); };
   el.querySelectorAll('[data-cant]').forEach(b => b.onclick = () => {
     cant = b.dataset.cant;
     el.querySelectorAll('[data-cant]').forEach(x => x.classList.toggle('sec', x !== b));
@@ -2886,12 +2897,13 @@ async function bloqueoPago() {
 
 async function vPagar() {
   nav();
-  if (sesion) {
+  const regalo = new URLSearchParams(location.hash.split('?')[1] || '').get('regalo') === '1';   // un regalo no cuenta para «un pago a la vez»
+  if (sesion && !regalo) {
     const b = await bloqueoPago();
     const f = d => new Date(d).toLocaleDateString('es', { day: 'numeric', month: 'long' });
     if (b?.tipo === 'suscripcion') { $app.innerHTML = `<div class="tarjeta"><h1>Tu suscripción está al día</h1><p>Está pagada hasta el ${f(b.hasta + 'T12:00:00')}. Desde el ${f(b.desde)} podrás renovarla, cambiar a mensual o anual, o sumar idiomas.</p><div class="acciones"><a class="btn" href="#/">Ir a mis lecciones</a></div></div>`; return; }
     if (b?.tipo === 'nivel') { $app.innerHTML = `<div class="tarjeta"><h1>Ya tienes el nivel ${esc(b.nivel)}</h1><p>Cuando domines el nivel ${esc(b.nivel)} de ${esc(IDIOMA.nombre)}, podrás comprar el siguiente, sumar otros idiomas o pasarte a una suscripción.</p><div class="acciones"><a class="btn" href="#/">Ir a mis lecciones</a></div></div>`; return; }
-  } else if (PAGOS?.activo) sessionStorage.setItem('volver', location.hash);   // tras entrar o crear la cuenta vuelve aquí
+  } else if (!sesion && PAGOS?.activo) sessionStorage.setItem('volver', location.hash);   // tras entrar o crear la cuenta vuelve aquí
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   const plan = q.get('plan') || 'mensual';
   const per = plan === 'anual' ? 'anual' : 'mensual';
@@ -2901,18 +2913,22 @@ async function vPagar() {
     .filter(([c, nv]) => CURSOS[c]?.activo && (CURSOS[c].nivelesALaVenta || []).includes(nv));
   const p = precioSuscripcion(ids.length || 1, per), pn = precioNiveles(niveles.length || 1);
   const nivel = niveles.map(([, nv]) => nv).join(', ');
-  const desc = plan === 'nivel' ? (niveles.length ? `Nivel completo · ${listaY(niveles.map(([c, nv]) => `${CURSOS[c].idioma.nombre} ${nv}`))} · ${dinero(pn.total)} pago único` : 'Ese nivel todavía no está a la venta.')
+  const cursoRegalo = ids.find(c => (CURSOS[c].nivelesALaVenta || []).length);
+  const desc = regalo ? (plan === 'nivel' ? (cursoRegalo ? `Regalo · Un nivel completo de ${CURSOS[cursoRegalo].idioma.nombre} · ${dinero(precioNiveles(1).total)} pago único` : 'Ese idioma todavía no vende niveles por separado.')
+      : `Regalo · Suscripción ${per} · ${listaY(ids.map(c => CURSOS[c].idioma.nombre))} · ${dinero(p.total)} (${per === 'anual' ? 'un año' : 'un mes'})`)
+    : plan === 'nivel' ? (niveles.length ? `Nivel completo · ${listaY(niveles.map(([c, nv]) => `${CURSOS[c].idioma.nombre} ${nv}`))} · ${dinero(pn.total)} pago único` : 'Ese nivel todavía no está a la venta.')
     : `Suscripción ${per} · ${listaY(ids.map(c => CURSOS[c].idioma.nombre))} · ${dinero(p.total)}${per === 'anual' ? ' / año' : ' / mes'}`;
-  const aviso = plan === 'nivel' ? `<p class="sub">La compra de un nivel cubre solo las lecciones de ese nivel (${esc(nivel)}), sin vencimiento, mientras la plataforma esté en funcionamiento. Después del pago puedes hacer una prueba de ubicación: si ya dominas parte del nivel, empiezas desde ese punto y el precio es el mismo; si tu nivel es otro, puedes cambiar de nivel antes de empezar o solicitar el reembolso dentro de 15 días desde la fecha de pago.</p>`
+  const aviso = regalo ? `<p class="sub">Al pagar recibes un código y un enlace para compartir como prefieras. Quien lo recibe lo canjea con su cuenta de ${esc(MARCA_APP)} (puede crearla gratis) dentro de 12 meses, y el plan empieza a contar el día del canje.${plan === 'nivel' ? ' Antes de canjear un nivel, hace la prueba de ubicación y elige su nivel.' : ' Si ya tiene una suscripción de ese idioma, el regalo se suma al final.'} Puedes solicitar el reembolso dentro de 15 días desde la fecha de pago, solo si el código todavía no se canjeó. La factura sale a tu nombre.</p>`
+    : plan === 'nivel' ? `<p class="sub">La compra de un nivel cubre solo las lecciones de ese nivel (${esc(nivel)}), sin vencimiento, mientras la plataforma esté en funcionamiento. Después del pago puedes hacer una prueba de ubicación: si ya dominas parte del nivel, empiezas desde ese punto y el precio es el mismo; si tu nivel es otro, puedes cambiar de nivel antes de empezar o solicitar el reembolso dentro de 15 días desde la fecha de pago.</p>`
     : `<ul class="cond">${[...COND, COND_PER[per]].map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
   const deprueba = !PAGOS?.activo && PAGOS?.prueba && (perfil?.rol === 'docente' || q.get('prueba') === '1');
-  const enLinea = (PAGOS?.activo || deprueba) && (plan === 'nivel' ? niveles.length > 0 : ids.length > 0);
-  $app.innerHTML = `<div class="tarjeta"><h1>Tu plan</h1><p><b>${esc(desc)}</b></p>${aviso}
+  const enLinea = (PAGOS?.activo || deprueba) && (plan === 'nivel' ? (regalo ? !!cursoRegalo : niveles.length > 0) : ids.length > 0);
+  $app.innerHTML = `<div class="tarjeta"><h1>${regalo ? 'Tu regalo' : 'Tu plan'}</h1><p><b>${esc(desc)}</b></p>${aviso}
     ${!enLinea ? '<p>El pago en línea estará disponible muy pronto.</p>' : sesion ? `${deprueba ? '<p class="sub">Modo de prueba: los alumnos todavía no ven este pago.</p>' : ''}<div data-pp-acepto><label class="sub acepto"><input type="checkbox" style="width:auto;margin-top:4px"> <span>Acepto las <a href="terminos-planes.html" data-condiciones>Condiciones de los planes pagados</a>, incluida su parte de privacidad.</span></label><div class="acciones"><button class="btn" type="button" disabled>Continuar al pago</button></div></div><div id="pp-button"></div><p class="sub" data-pp-estado hidden>Preparando el pago…</p>` : ''}
     ${sesion ? '' : enLinea ? `<p>Para pagar, entra a tu cuenta o créala gratis.</p><div class="acciones"><a class="btn" href="#/entrar">Entrar</a><a class="btn sec" href="#/registro">Crear cuenta</a></div>`
       : `<p>Mientras tanto, crea tu cuenta gratis y empieza con la primera lección: tu progreso se guarda.</p><div class="acciones"><a class="btn" href="#/registro">Crear cuenta</a><a class="btn sec" href="#/entrar">Ya tengo cuenta</a></div>`}
     <p class="sub"><a href="#/planes">← Ver todos los planes</a></p></div>`;
-  if (enLinea && sesion && plan === 'nivel' && perfil?.rol !== 'docente') {
+  if (enLinea && sesion && plan === 'nivel' && !regalo && perfil?.rol !== 'docente') {
     // prueba de ubicación antes de comprar un nivel (una por idioma)
     const hechos = await api.cursosConUbicacion().catch(() => [CURSO]);
     const faltan = niveles.map(([c]) => c).filter(c => !hechos.includes(c));
@@ -2939,7 +2955,8 @@ async function vPagar() {
     }
   }
   if (enLinea && sesion) {        // sin marcar la casilla no se abre la Cajita (la función «pago» también rechaza el pago sin esta versión)
-    const pedido = plan === 'nivel' ? { plan, niveles } : { plan: per, idiomas: ids };
+    const pedido = regalo ? (plan === 'nivel' ? { plan, idiomas: [cursoRegalo], regalo: true } : { plan: per, idiomas: ids, regalo: true })
+      : plan === 'nivel' ? { plan, niveles } : { plan: per, idiomas: ids };
     const caja = $app.querySelector('[data-pp-acepto]'), c = caja.querySelector('input'), b = caja.querySelector('button');
     caja.querySelector('[data-condiciones]').onclick = ev => { ev.preventDefault(); verTerminos('terminos-planes.html'); };
     c.onchange = () => { b.disabled = !c.checked; };
@@ -2981,6 +2998,10 @@ async function vConfirmarPago() {
   let r;
   try { r = await api.pago({ accion: 'confirmar', id, clientTransactionId }); } catch (e) { r = { estado: 'error', mensaje: e.message }; }
   const curso = r.detalle?.idiomas?.[0] || r.detalle?.niveles?.[0]?.[0];
+  if (r.estado === 'aprobado' && r.regalo) { pintarCodigoRegalo(r.regalo, '¡Tu regalo está listo! 🎁'); return; }
+  if (r.estado === 'aprobado' && r.detalle?.regalo) {
+    $app.innerHTML = `<div class="tarjeta"><h1>¡Pago recibido!</h1><p>Tu pago se aprobó. Tu profesora te enviará el código del regalo en breve.</p><div class="acciones"><a class="btn" href="#/">Ir al inicio</a></div></div>`; return;
+  }
   if (r.estado === 'aprobado') {
     try { Object.keys(localStorage).filter(k => k.startsWith('abece_rec_')).forEach(k => localStorage.removeItem(k)); sessionStorage.removeItem('nivel_confirmado'); } catch {}
     $app.innerHTML = `<div class="tarjeta"><h1>¡Pago recibido! 🎉</h1><p>${r.activado === false ? 'Tu pago se aprobó. Tu profesora activará tu plan en breve.' : 'Tu plan ya está activo.'}</p>
@@ -2991,6 +3012,95 @@ async function vConfirmarPago() {
   } else {
     $app.innerHTML = `<div class="tarjeta"><h1>No pudimos confirmar tu pago</h1><p>Si ves un cobro en tu tarjeta, escríbenos y lo resolvemos.</p>${r.mensaje ? `<p class="sub">${esc(r.mensaje)}</p>` : ''}<div class="acciones"><a class="btn" href="#/planes">Ver planes</a></div></div>`;
   }
+}
+
+// ================================================================ regalos: código para compartir y canje
+const fechaLarga = d => new Date(d + 'T12:00:00').toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' });
+function queRegalo(rg) {
+  const idi = listaY((rg.detalle?.idiomas || []).map(c => CURSOS[c]?.idioma.nombre || c));
+  return rg.plan === 'nivel' ? `un nivel completo de ${idi}` : `una suscripción ${rg.plan === 'anual' ? 'de un año' : 'de un mes'} de ${idi}`;
+}
+const enlaceRegalo = rg => { const c = (rg.detalle?.idiomas || [])[0]; return location.origin + (CURSOS[c] ? enlaceCurso(c) : location.pathname) + '#/canjear?codigo=' + rg.codigo; };
+function pintarCodigoRegalo(rg, titulo) {
+  const url = enlaceRegalo(rg);
+  const texto = `Te regalé ${queRegalo(rg)} en ${MARCA_APP}. Canjéalo aquí con tu cuenta (puedes crearla gratis): ${url} · Código: ${rg.codigo}`;
+  $app.innerHTML = `<div class="tarjeta"><h1>${esc(titulo)}</h1><p>Regalaste ${esc(queRegalo(rg))}. Comparte este código o el enlace con la persona a quien se lo regalas:</p>
+    <p class="codigo-regalo"><b>${esc(rg.codigo)}</b></p><p class="sub">${esc(url)}</p>
+    <div class="acciones"><button class="btn" type="button" data-copiar>Copiar mensaje</button><a class="btn sec" href="https://wa.me/?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Enviar por WhatsApp</a></div>
+    <p class="ok-msg"></p><p class="sub">Vale hasta el ${esc(fechaLarga(rg.vence_en))}. El plan empieza a contar el día en que se canjea. También lo encuentras en «Mi cuenta».</p>
+    <div class="acciones"><a class="btn sec" href="#/">Ir al inicio</a></div></div>`;
+  $app.querySelector('[data-copiar]').onclick = async () => {
+    try { await navigator.clipboard.writeText(texto); $app.querySelector('.ok-msg').textContent = '✓ Mensaje copiado.'; }
+    catch { $app.querySelector('.ok-msg').textContent = 'No se pudo copiar: selecciona el código y cópialo a mano.'; }
+  };
+}
+async function vCanjear() {
+  nav();
+  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+  const codigo = (q.get('codigo') || '').trim();
+  if (!codigo) {
+    $app.innerHTML = `<form class="tarjeta login"><h1>Canjear un regalo</h1><div class="campo"><label>Código del regalo</label><input required autocomplete="off" placeholder="XXXX-XXXX"></div><button class="btn" type="submit">Continuar</button></form>`;
+    $app.querySelector('form').onsubmit = e => { e.preventDefault(); location.hash = '#/canjear?codigo=' + encodeURIComponent($app.querySelector('input').value.trim()); };
+    return;
+  }
+  if (!sesion) {
+    sessionStorage.setItem('volver', location.hash);   // tras entrar o crear la cuenta vuelve aquí
+    $app.innerHTML = `<div class="tarjeta"><h1>Te regalaron un plan 🎁</h1><p>Para canjear tu regalo, entra a tu cuenta de ${esc(MARCA_APP)} o créala gratis.</p>
+      <div class="acciones"><a class="btn" href="#/registro">Crear cuenta</a><a class="btn sec" href="#/entrar">Ya tengo cuenta</a></div></div>`;
+    return;
+  }
+  $app.innerHTML = `<div class="tarjeta"><h1>Revisando tu regalo…</h1></div>`;
+  let rg;
+  try { rg = await api.pago({ accion: 'ver_regalo', codigo }); }
+  catch (e) { $app.innerHTML = `<div class="tarjeta"><h1>No pudimos abrir el regalo</h1><p>${esc(e.message || 'Inténtalo de nuevo.')}</p><div class="acciones"><a class="btn sec" href="#/canjear">Escribir otro código</a></div></div>`; return; }
+  const tarjeta = (t, p, extra = '') => { $app.innerHTML = `<div class="tarjeta"><h1>${t}</h1><p>${p}</p>${extra}</div>`; };
+  if (rg.propio && rg.estado === 'disponible') return pintarCodigoRegalo(rg, 'Este regalo lo compraste tú');
+  if (rg.estado === 'canjeado') return tarjeta(rg.mio ? 'Ya canjeaste este regalo' : 'Este regalo ya se canjeó', rg.mio ? 'Tu plan ya está activo.' : 'Cada código se canjea una sola vez.', '<div class="acciones"><a class="btn" href="#/">Ir a mis lecciones</a></div>');
+  if (rg.estado === 'vencido') return tarjeta('Este regalo venció', `Se podía canjear hasta el ${esc(fechaLarga(rg.vence_en))}.`);
+  if (rg.estado === 'reembolsado') return tarjeta('Este regalo ya no es válido', 'Se devolvió el pago a quien lo compró.');
+  const curso = rg.detalle.idiomas[0];
+  if (rg.plan === 'nivel' && curso !== CURSO && CURSOS[curso]) { location.href = enlaceCurso(curso) + '#/canjear?codigo=' + encodeURIComponent(rg.codigo); return; }
+  const listo = async (cuerpo, texto) => {
+    try {
+      const r = await api.pago({ accion: 'canjear', codigo: rg.codigo, ...cuerpo });
+      const hasta = r.canje?.hasta ? Object.values(r.canje.hasta)[0] : null;
+      tarjeta('¡Regalo canjeado! 🎉', texto(r, hasta), '<div class="acciones"><button class="btn" type="button">Ir a mis lecciones</button></div>');
+      $app.querySelector('button').onclick = () => { if (curso !== CURSO && CURSOS[curso]) cambiarCurso(curso); else { location.hash = '#/'; location.reload(); } };
+    } catch (e) { const er = $app.querySelector('.error'); if (er) er.textContent = e.message || 'No se pudo canjear.'; $app.querySelectorAll('button').forEach(b => b.disabled = false); }
+  };
+  if (rg.plan !== 'nivel') {
+    tarjeta('Te regalaron un plan 🎁', `Recibiste ${esc(queRegalo(rg))}. Empieza a contar hoy; si ya tienes una suscripción de ese idioma, se suma al final.`,
+      `<p class="error"></p><div class="acciones"><button class="btn" type="button">Canjear mi regalo</button></div><p class="sub">Vale hasta el ${esc(fechaLarga(rg.vence_en))}.</p>`);
+    $app.querySelector('button').onclick = ev => { ev.target.disabled = true; listo({}, (r, hasta) => `Tu suscripción de ${esc(listaY(rg.detalle.idiomas.map(c => CURSOS[c]?.idioma.nombre || c)))} está activa${hasta ? ` hasta el ${esc(fechaLarga(hasta))}` : ''}.`); };
+    return;
+  }
+  // regalo de un nivel: primero la prueba de ubicación, después elige el nivel (con aviso si no es el recomendado)
+  if (perfil?.rol !== 'docente') {
+    const b = await bloqueoPago();
+    if (b?.tipo === 'nivel') return tarjeta('Primero termina tu nivel actual', `Cuando domines el nivel ${esc(b.nivel)} de ${esc(IDIOMA.nombre)}, podrás canjear este regalo. El código vale hasta el ${esc(fechaLarga(rg.vence_en))}.`);
+    const hechos = await api.cursosConUbicacion().catch(() => [CURSO]);
+    if (!hechos.includes(CURSO)) return tarjeta('Te regalaron un nivel completo 🎁', `Recibiste ${esc(queRegalo(rg))}. Antes de elegir el nivel, haz la prueba de ubicación: te dice qué nivel te corresponde. Son unos minutos de preguntas y un texto corto sobre ti.`,
+      `<div class="acciones"><a class="btn" href="#/ubicacion?canje=${encodeURIComponent(rg.codigo)}">Hacer la prueba de ${esc(IDIOMA.nombre)}</a></div>`);
+  }
+  const rec = recomendado(CURSO), venta = NIVELES_A_LA_VENTA;
+  if (!venta.length) return tarjeta('Este idioma todavía no vende niveles', 'Escríbenos y lo resolvemos.');
+  tarjeta('Elige tu nivel 🎁', `Recibiste ${esc(queRegalo(rg))}.${rec && venta.includes(rec) ? ` Según tu prueba de ubicación, te corresponde el nivel <b>${esc(rec)}</b>.` : ''}`,
+    `<div class="campo"><label>Nivel</label><select>${venta.map(nv => `<option value="${nv}">${nv}</option>`).join('')}</select></div><div data-aviso></div><p class="error"></p>
+     <div class="acciones"><button class="btn" type="button" data-canjear></button></div><p class="sub">Vale hasta el ${esc(fechaLarga(rg.vence_en))}.</p>`);
+  const sel = $app.querySelector('select'), bt = $app.querySelector('[data-canjear]'), $av = $app.querySelector('[data-aviso]');
+  if (rec && venta.includes(rec)) sel.value = rec;
+  const pintar = () => {
+    const nv = sel.value; bt.textContent = `Canjear el nivel ${nv}`;
+    const distinto = rec && venta.includes(rec) && nv !== rec;
+    bt.hidden = distinto;
+    $av.innerHTML = distinto ? `<div class="aviso-prueba"><p><b>La prueba de ubicación te recomienda el nivel ${esc(rec)} de ${esc(IDIOMA.nombre)}, y elegiste el ${esc(nv)}.</b></p>
+      <p>Si estudias un nivel que no te corresponde, las lecciones pueden resultarte demasiado fáciles o demasiado difíciles. ¿Confirmas que quieres el nivel ${esc(nv)}?</p>
+      <div class="acciones"><button class="btn sec" type="button" data-si>Sí, quiero el nivel ${esc(nv)}</button><button class="btn" type="button" data-rec>Cambiar al nivel ${esc(rec)}</button></div></div>` : '';
+    $av.querySelector('[data-si]')?.addEventListener('click', () => { $av.innerHTML = ''; bt.hidden = false; });
+    $av.querySelector('[data-rec]')?.addEventListener('click', () => { sel.value = rec; pintar(); });
+  };
+  sel.onchange = pintar; pintar();
+  bt.onclick = () => { bt.disabled = true; const nv = sel.value; listo({ nivel: nv }, () => `Tu nivel ${esc(nv)} de ${esc(IDIOMA.nombre)} ya está activo, sin vencimiento.`); };
 }
 
 function vRegistro(msg = '') {
@@ -3088,7 +3198,7 @@ function tarjetaFinPrueba() {
 
 // ================================================================ términos y privacidad (texto en terminos.html)
 const TERMINOS_CUENTA = '2026-11-21';   // al cambiar terminos.html, cambia esta fecha: se pide de nuevo la aceptación
-const TERMINOS_PLANES = '2026-12-22';   // versión de terminos-planes.html; debe ser la misma que en la función «pago» (pagos/pago/index.ts)
+const TERMINOS_PLANES = '2026-12-23';   // versión de terminos-planes.html; debe ser la misma que en la función «pago» (pagos/pago/index.ts)
 const MSG_IA_PENDIENTE = 'Enviado. Tu texto quedó guardado: la corrección automática lo revisará pronto y verás los comentarios en tu inicio.';
 async function textoTerminos(archivo = 'terminos.html') {
   const r = await fetch(archivo, { cache: 'no-cache' });
@@ -3159,6 +3269,14 @@ function vCuenta() {
     const lista = tracksAbiertos(escs); if (!lista.length) return;
     const c = h(`<div class="tarjeta"><h2 style="margin-top:0">Tu camino desde ${esc(TRACKS.desdeNivel)}</h2><p class="sub">Ahora: <b>${esc(nombreTrack(trackDe(perfil)))}</b>. Tu progreso se conserva si cambias.</p><p class="ok-msg"></p></div>`);
     c.append(opcionesTrack(lista, trackDe(perfil), t => { c.querySelector('b').textContent = nombreTrack(t); c.querySelector('.ok-msg').textContent = '✓ Guardado.'; }));
+    $app.querySelector('h1').nextElementSibling.after(c);
+  }).catch(() => {});
+  api.misRegalos?.().then(rs => {
+    if (!rs?.length) return;
+    const est = r => r.estado === 'canjeado' ? `Canjeado el ${fechaLarga(String(r.canjeado_en).slice(0, 10))}` : r.estado === 'reembolsado' ? 'Reembolsado'
+      : new Date().toISOString().slice(0, 10) > r.vence_en ? `Venció el ${fechaLarga(r.vence_en)}` : `Sin canjear · vale hasta el ${fechaLarga(r.vence_en)}`;
+    const c = h(`<div class="tarjeta"><h2 style="margin-top:0">Regalos que compraste</h2>${rs.map((r, i) => `<p><b>${esc(r.codigo)}</b> · ${esc(queRegalo(r))}<br><span class="sub">${esc(est(r))}</span>${r.estado === 'disponible' ? ` · <a href="#" data-ver="${i}">Compartir</a>` : ''}</p>`).join('')}</div>`);
+    c.querySelectorAll('[data-ver]').forEach(a => a.onclick = ev => { ev.preventDefault(); pintarCodigoRegalo(rs[+a.dataset.ver], 'Tu regalo'); });
     $app.querySelector('h1').nextElementSibling.after(c);
   }).catch(() => {});
   const borrar = h(`<div class="tarjeta"><h2 style="margin-top:0">Borrar mi cuenta</h2><p class="sub">Se borran tu cuenta y tu progreso en un máximo de 15 días; te confirmamos por correo. Las facturas se conservan por obligación legal.</p><button class="btn sec" type="button">Pedir que borren mi cuenta</button><p class="ok-msg"></p></div>`);
@@ -3546,6 +3664,7 @@ async function router() {
     if (r === 'verificar') return await vVerificar(decodeURIComponent(p || ''));
     if (r === 'nueva-clave') return vNuevaClave();
     if (r === 'pagar') return vPagar();
+    if (r === 'canjear' && !(sesion && perfil?.faltaTerminos)) return await vCanjear();
     if (r === 'terminos') return await vTerminos();
     if (!sesion) {
       if (r === 'registro') return vRegistro();
