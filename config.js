@@ -21,7 +21,7 @@ export const MARCA = 'Abecé';
 //   activo: false = «Tu plan» dice que el pago en línea llega pronto; true = muestra la Cajita de Payphone al alumno con sesión
 //   prueba: true = aunque activo sea false, la Cajita aparece para la docente y para quien abra «Tu plan» con &prueba=1 en el enlace
 //           (ej. #/pagar?plan=mensual&idiomas=ru&prueba=1). Sirve para probar en abece.ec sin abrir los pagos al público.
-export const PAGOS = { activo: false, prueba: true };
+export const PAGOS = { activo: true, prueba: false };   // 23 dic: Aleks «Abrir pagos» (Payphone en producción)
 
 // Biblioteca de lectura: libros en el idioma de cada curso (se suben en «Biblioteca», menú de la docente).
 //   alumnos:          false = solo la docente la ve (en preparación); true = al terminar una lección, el alumno ve «O puedes leer un libro:»
